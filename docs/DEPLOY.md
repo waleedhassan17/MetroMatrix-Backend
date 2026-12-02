@@ -21,10 +21,10 @@ instead of serving.
 | `ADMIN_SESSION_MAX_AGE` | no (7d) | Absolute lifetime of an admin session (idle timeout is the `security.sessionTimeout` setting). |
 | `ADMIN_LOGIN_IP_MAX_FAILURES` | no (20) | Failed admin sign-ins per address per 15 min. |
 | `CRON_SECRET` / `INTERNAL_API_KEY` | one of them | Scheduled maintenance endpoints reject every call without one (start-up only warns). |
-| `CLIENT_URL` | yes for web clients | Added to the production CORS allow-list. |
+| `CORS_ORIGINS` | no | Extra browser origins for the production CORS allow-list. The phone apps send no `Origin` and need none. |
 | `ADMIN_EMAIL` | no | Recipient of operational admin emails; falls back to the `general.contactEmail` setting. |
 | `SUPPORT_EMAIL` | no | Shown in the password-changed email. |
-| Stripe (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, …), Cloudinary, SMTP (`EMAIL_*`), Firebase, Google/Facebook OAuth | per feature | See `.env.example`. |
+| Stripe (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, …), Cloudinary, SMTP (`EMAIL_*`), Firebase (native Google sign-in), Facebook app id/secret (native Facebook sign-in) | per feature | See `.env.example`. |
 | `LOG_LEVEL` | no | pino level; default `info` in production. |
 
 ## Health checks

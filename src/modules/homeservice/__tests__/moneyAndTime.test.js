@@ -156,6 +156,17 @@ describe('per-trade service menu', () => {
     expect(plumber[0].price).toBe(450);
     expect(plumber.every((s) => s.price % 50 === 0)).toBe(true);
   });
+  it('cleaners get a cleaning menu: standard ×1, kitchen & bathroom ×1.5, sofa & carpet ×2, full home ×3', () => {
+    const cleaner = servicesFor({ providerSubType: 'cleaner', basePrice: 400 });
+    expect(cleaner.map((s) => [s.id, s.name, s.price])).toEqual([
+      ['standard', 'Standard home cleaning', 400],
+      ['deep', 'Kitchen & bathroom deep clean', 600],
+      ['sofa', 'Sofa & carpet shampoo', 800],
+      ['full', 'Full-home deep clean', 1200],
+    ]);
+    // Rs. 350 × 1.5 = 525 → quoted to the nearest Rs. 50.
+    expect(servicesFor({ providerSubType: 'cleaner', basePrice: 350 }).map((s) => s.price)).toEqual([350, 550, 700, 1050]);
+  });
   it('an unknown trade offers nothing rather than an invented menu', () => {
     expect(servicesFor({ providerSubType: undefined, basePrice: 500 })).toEqual([]);
   });

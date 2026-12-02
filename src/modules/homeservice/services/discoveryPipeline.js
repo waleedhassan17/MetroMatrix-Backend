@@ -5,22 +5,26 @@
  * (__tests__/discovery.test.js). The controller only parses the request and
  * runs what these return.
  *
- * Ranking ("best match") — every term is in [0, 1], weights are admin-tunable
- * (AdminSettings.homeservice.matchingWeights) and the score is normalised by
- * their sum, so adding a weight never pushes a score past 1:
+ * Ranking ("best match") is the FYP-II matching score: three terms, each in
+ * [0, 1], with admin-tunable weights (AdminSettings.homeservice.matchingWeights)
+ * normalised by their sum, so no weighting can push a score past 1:
  *
- *   score = ( w_d·distance + w_r·rating + w_a·availableNow + w_q·quality ) / Σw
+ *   score = ( w_d·D + w_r·R + w_q·Q ) / (w_d + w_r + w_q)
  *
- *   distance     1 − min(d / ring, 1) when the provider's base is pinned;
+ *   D  distance  1 − min(d / ring, 1) when the provider's base is pinned;
  *                shrunk halfway toward 0.5 when it is only their city's
  *                centroid; a neutral 0.5 when it is unknown or the customer
  *                gave no location. Unknown is never presented as near.
- *   rating       Bayesian average / 5: (C·m + avg·n) / (C + n) with prior
+ *   R  rating    Bayesian average / 5: (C·m + avg·n) / (C + n) with prior
  *                m = 4.0 over C = 5 reviews, so one 5★ review cannot outrank
  *                two hundred 4.8★ ones.
- *   availableNow isAvailable ∧ isOnline ∧ seen within N minutes ∧ inside
- *                today's working hours (Pakistan time).
- *   quality      Laplace-smoothed completion rate (completed+1)/(total+2).
+ *   Q  quality   completion record: Laplace-smoothed completion rate
+ *                (completed+1)/(total+2).
+ *
+ * Every result carries its D/R/Q breakdown, so its position can be explained.
+ * Whether a provider is online is shown on the card but never changes order.
+ * availableNowExpr below is kept for the admin analytics "available now"
+ * count (analytics/services/realtimeService.js), not for ranking.
  */
 const { LAHORE_CENTRE } = require('./geo');
 const { DEFAULT_HOURS } = require('./catalogue');
@@ -150,15 +154,13 @@ function normalisedWeights(weights = {}) {
   const w = {
     distance: Math.max(0, Number(weights.distance) || 0),
     rating: Math.max(0, Number(weights.rating) || 0),
-    availability: Math.max(0, Number(weights.availability) || 0),
     quality: Math.max(0, Number(weights.quality) || 0),
   };
-  const sum = w.distance + w.rating + w.availability + w.quality;
-  if (!sum) return { distance: 0.25, rating: 0.25, availability: 0.25, quality: 0.25 };
+  const sum = w.distance + w.rating + w.quality;
+  if (!sum) return { distance: 1 / 3, rating: 1 / 3, quality: 1 / 3 };
   return {
     distance: w.distance / sum,
     rating: w.rating / sum,
-    availability: w.availability / sum,
     quality: w.quality / sum,
   };
 }
@@ -193,16 +195,10 @@ function buildSort(sort, hasLocation) {
  * @param {object}  o.match                    visibility/category/filters
  * @param {object}  o.weights                  matchingWeights
  * @param {string}  o.sort                     normalizeSort() value
- * @param {Date}    o.now
- * @param {number}  o.staleMinutes             presence freshness window
- * @param {boolean} o.availableOnly            filter to availableNow
  * @param {boolean} o.knownDistanceOnly        a "within X km" filter: unknown distances can't qualify
  * @param {number}  o.pageN, o.limitN
  */
 function buildDiscoveryPipeline(o) {
-  const now = o.now || new Date();
-  const { dayKey, hhmm } = nowInPakistan(now);
-  const staleCutoff = new Date(now.getTime() - (o.staleMinutes || 30) * 60 * 1000);
   const w = normalisedWeights(o.weights);
   const pipeline = [];
 
@@ -248,7 +244,6 @@ function buildDiscoveryPipeline(o) {
 
   pipeline.push({
     $addFields: {
-      availableNow: availableNowExpr({ dayKey, hhmm, staleCutoff }),
       bayesRating: bayesRatingExpr(),
       quality: qualityExpr(),
       distanceRank: { $cond: ['$distanceKnown', 0, { $cond: ['$distanceApprox', 1, 2] }] },
@@ -259,7 +254,6 @@ function buildDiscoveryPipeline(o) {
       scoreBreakdown: {
         distance: distanceTermExpr(o.hasLocation, o.radiusMeters),
         rating: { $divide: ['$bayesRating', 5] },
-        availability: { $cond: ['$availableNow', 1, 0] },
         quality: '$quality',
       },
     },
@@ -270,14 +264,11 @@ function buildDiscoveryPipeline(o) {
         $add: [
           { $multiply: [w.distance, '$scoreBreakdown.distance'] },
           { $multiply: [w.rating, '$scoreBreakdown.rating'] },
-          { $multiply: [w.availability, '$scoreBreakdown.availability'] },
           { $multiply: [w.quality, '$scoreBreakdown.quality'] },
         ],
       },
     },
   });
-
-  if (o.availableOnly) pipeline.push({ $match: { availableNow: true } });
 
   pipeline.push(
     { $sort: buildSort(o.sort, o.hasLocation) },

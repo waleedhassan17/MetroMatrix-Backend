@@ -14,11 +14,13 @@ const SUBTYPE_TO_CATEGORY = {
   electrician: 'electricians',
   plumber: 'plumbers',
   ac_repairer: 'ac-repairers',
+  cleaner: 'cleaners',
 };
 const CATEGORY_TO_SUBTYPE = {
   electricians: 'electrician',
   plumbers: 'plumber',
   'ac-repairers': 'ac_repairer',
+  cleaners: 'cleaner',
 };
 
 const { pktDateString } = require('./time');

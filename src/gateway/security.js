@@ -21,8 +21,8 @@ const mongoSanitize = require('express-mongo-sanitize');
 // native client doesn't already have.
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/;
 
-// Comma-separated origins from the environment, e.g. a hosted web build or a
-// LAN address used to open the web app from another device.
+// Comma-separated origins from the environment (CORS_ORIGINS). The apps are
+// Android and iOS only and send no Origin, so production normally lists none.
 const originsFrom = (value) =>
   (value || '')
     .split(',')
@@ -31,7 +31,7 @@ const originsFrom = (value) =>
 
 const isAllowedOrigin = (origin) =>
   LOCAL_ORIGIN.test(origin) ||
-  [...originsFrom(process.env.CORS_ORIGINS), ...originsFrom(process.env.CLIENT_URL)].includes(origin);
+  originsFrom(process.env.CORS_ORIGINS).includes(origin);
 
 // CORS configuration
 const corsOptions = {

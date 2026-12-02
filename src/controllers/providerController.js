@@ -725,29 +725,20 @@ const updateProviderProfileComplete = asyncHandler(async (req, res) => {
   });
 });
 
-// @desc    Check provider approval status
+// @desc    The signed-in provider's own approval status
 // @route   GET /api/provider/approval-status
-// @access  Public
-// ✅ UPDATED: Match frontend requirements exactly
+// @access  Provider (own token: the one email verification issues). An
+//          `email` query parameter is ignored: this used to answer for any
+//          email, rejection reason included, without a token.
 const checkApprovalStatus = asyncHandler(async (req, res) => {
-  const { email } = req.query;
-
-  if (!email) {
-    return res.status(400).json({
-      success: false,
-      message: 'Email is required',
-      error: 'MISSING_EMAIL'
-    });
-  }
-
-  const provider = await Provider.findOne({ email })
+  const provider = await Provider.findById(req.user._id)
     .populate('verifiedBy', 'fullName')
     .select('-password -refreshToken');
 
   if (!provider) {
     return res.status(404).json({
       success: false,
-      message: 'Provider not found with this email',
+      message: 'Provider not found',
       error: 'PROVIDER_NOT_FOUND'
     });
   }

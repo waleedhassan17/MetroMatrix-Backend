@@ -91,6 +91,7 @@ const PRESENTATION = {
     electrician: ['Electrician', 'neutral'],
     plumber: ['Plumber', 'neutral'],
     ac_repairer: ['AC repairer', 'neutral'],
+    cleaner: ['Cleaner', 'neutral'],
   },
 };
 

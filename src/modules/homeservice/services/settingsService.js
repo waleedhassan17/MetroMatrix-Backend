@@ -9,8 +9,7 @@ const AdminSettings = require('../../../models/AdminSettings');
 const { getOrSet, del } = require('../../../lib/cache');
 const { k } = require('../../../lib/redis');
 
-// Defaults — hardcoded for FYP-I; matching weights are intended to be
-// learned from booking outcomes in FYP-II.
+// Defaults. Matching weights are admin-tunable; nothing learns them.
 // (cancellationWindowHours used to be listed and editable, but no cancellation
 // path read it; customer cancellation is governed by booking status — see
 // statusMap.js CUSTOMER_CANCELLABLE_FROM. Removed.)
@@ -19,20 +18,16 @@ const { k } = require('../../../lib/redis');
 // (stripLegacy) and removed by scripts/migrations/06-remove-commission.js.
 const DEFAULTS = {
   defaultSearchRadiusKm: 15,
+  // Distance (D), rating (R) and completion record (Q). Normalised by their
+  // sum at query time (services/discoveryPipeline.js).
   matchingWeights: {
     distance: 0.4,
     rating: 0.4,
-    availability: 0.2,
-    // Completion-rate term. Weights are normalised by their sum at query time
-    // (services/discoveryPipeline.js), so adding this one never inflates a score.
-    quality: 0.15,
+    quality: 0.2,
   },
-  // "Online" counts only if the provider's app was seen this recently.
+  // "Online" (shown on cards, never used for order) counts only if the
+  // provider's app was seen this recently.
   onlineStaleMinutes: 30,
-  // How the learned matching model is used (src/modules/ml/services/rankingService.js):
-  // heuristic | shadow | blend | model. It only ever applies when a model is
-  // active in ml_model_registry; otherwise search is the heuristic, whatever this says.
-  ranking: { mode: 'heuristic', blendAlpha: 0.7, explorationBoost: 0.05 },
   minPayoutAmount: 500,
   // Average urban driving speed used for ETA estimates (Lahore traffic).
   avgUrbanSpeedKmh: 25,
@@ -41,8 +36,16 @@ const DEFAULTS = {
 const SETTINGS_CACHE_TTL_SEC = 60;
 const settingsCacheKey = () => k('c', 'hs', 'settings');
 
-// Fields that once existed and must never be read again.
-const stripLegacy = ({ commissionPercent, ...rest }) => rest; // eslint-disable-line no-unused-vars
+// Fields that once existed and must never be read again: the commission, the
+// learned re-ranker's `ranking` knobs and the "available now" weight. Stored
+// copies are removed by migrations 06, 10 and 11.
+const stripLegacy = ({ commissionPercent, ranking, ...rest }) => { // eslint-disable-line no-unused-vars
+  if (rest.matchingWeights) {
+    const { availability, ...weights } = rest.matchingWeights; // eslint-disable-line no-unused-vars
+    return { ...rest, matchingWeights: weights };
+  }
+  return rest;
+};
 
 async function loadSettingsStrict() {
   const doc = await AdminSettings.findOne().lean();
@@ -51,7 +54,6 @@ async function loadSettingsStrict() {
     ...DEFAULTS,
     ...hs,
     matchingWeights: { ...DEFAULTS.matchingWeights, ...(hs.matchingWeights || {}) },
-    ranking: { ...DEFAULTS.ranking, ...(hs.ranking || {}) },
   };
 }
 
@@ -88,7 +90,6 @@ async function updateHomeserviceSettings(patch) {
       ...(current.matchingWeights || {}),
       ...(patch.matchingWeights || {}),
     },
-    ranking: { ...DEFAULTS.ranking, ...(current.ranking || {}), ...(patch.ranking || {}) },
   };
   doc.markModified('homeservice');
   await doc.save();

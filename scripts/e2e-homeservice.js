@@ -14,6 +14,7 @@
  *   S4  customer cancels (4 ways)  S10 money bounds
  *   S5  duplicates + first-accept  S11 payouts
  *   S6  customer confirms early    S12 slots, hours and expiry
+ *                                  S13 cleaners, request to review
  *
  * Every booking it makes carries "[QA-E2E <run>]" in its instructions, and
  * every payout it makes carries it in accountDetails.reference, so
@@ -53,6 +54,7 @@ const POOLS = {
   electricians: [1, 2, 3, 4, 5],
   plumbers: [6, 7, 8, 9, 10],
   'ac-repairers': [11, 12, 13, 14, 15],
+  cleaners: [16, 17, 18],
 };
 const COMMISSION = 0; // there is no platform commission (removed Oct 2026)
 
@@ -693,6 +695,45 @@ S.S12 = async () => {
   if (again.bookingId) await c.post(`/bookings/${again.bookingId}/cancel`, { reason: `${TAG} cleanup` });
   const late = await p.post(`/provider/jobs/${bookingId}/accept`);
   check('the provider accepting the expired request gets a clear 409', late.status === 409 && /expired/i.test(msgOf(late)), msgOf(late));
+};
+
+S.S13 = async () => {
+  // The fourth trade, end to end: found by list and by a Roman-Urdu
+  // description, booked, worked, paid and reviewed.
+  const list = await http.get('/providers', { params: { category: 'cleaners', lat: 31.47, lng: 74.27 } });
+  const cards = (list.data && list.data.data && list.data.data.providers) || [];
+  check('cleaners appear in provider search', list.status === 200 && cards.length > 0, `${cards.length} cards`);
+  check('every card is a cleaner with a three-part D/R/Q breakdown', cards.every((p) => p.category === 'cleaners' && p.scoreBreakdown && Object.keys(p.scoreBreakdown).sort().join(',') === 'distance,quality,rating'), short(cards[0] && cards[0].scoreBreakdown));
+  const intent = await http.get('/search/services', { params: { q: 'ghar ki safai karwani hai' } });
+  check('"ghar ki safai karwani hai" is understood as cleaners', intent.data && intent.data.data && intent.data.data.interpreted.category === 'cleaners', short(intent.data && intent.data.data && intent.data.data.interpreted));
+
+  const c = await customer(4);
+  const p = await pickProvider(c, 'cleaners');
+  const profile = (await http.get(`/providers/${p.id}`)).data.data;
+  check('a cleaner\'s profile lists the cleaning menu', ['standard', 'deep', 'sofa', 'full'].every((id) => (profile.servicesOffered || []).some((s) => s.id === id)), short((profile.servicesOffered || []).map((s) => s.id)));
+
+  const cs = await openSocket(c);
+  const { r, bookingId } = await book(c, p, 'S13 cleaner booking');
+  check('customer books a cleaner → PENDING', r.status === 200 && !!bookingId, short(r.data));
+  if (!bookingId) throw new Error(`booking failed: ${short(r.data)}`);
+  await join(cs, bookingId);
+  for (const step of ['accept', 'start', 'arrived', 'start-work']) {
+    const res = await p.post(`/provider/jobs/${bookingId}/${step}`);
+    if (res.status !== 200) throw new Error(`${step} failed: ${short(res.data)}`);
+  }
+  let t = Date.now();
+  let res = await p.post(`/provider/jobs/${bookingId}/complete`, { finalAmount: 2000, notes: 'Kitchen and bathroom deep clean' });
+  const done = await waitFor(cs, 'booking_status_changed', (e) => e.status === 'COMPLETED', t);
+  check('cleaner completes with Rs. 2,000 → COMPLETED, customer hears it', res.status === 200 && !!done, short(res.data));
+  t = Date.now();
+  res = await c.post('/payments/process', { bookingId, method: 'wallet', amount: 2000 });
+  check('customer pays Rs. 2,000 from the wallet', res.status === 200 && res.data.data.status === 'completed', short(res.data));
+  const before = (await http.get(`/providers/${p.id}`)).data.data;
+  res = await c.post('/reviews', { bookingId, providerId: p.id, rating: 5, feedback: `${TAG} Spotless kitchen, on time.`, tags: ['Professional', 'On Time'] });
+  check('customer reviews the cleaner 5★', res.status === 200, short(res.data));
+  const after = (await http.get(`/providers/${p.id}`)).data.data;
+  check('the cleaner\'s review count goes up by one', after.reviews === before.reviews + 1, `${before.reviews} → ${after.reviews}`);
+  cs.s.close();
 };
 
 // ---------------------------------------------------------------------------

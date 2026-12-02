@@ -103,7 +103,12 @@ const ROUTES = [
     path: '/api/provider/approval-status',
     methods: ['get'],
     module: 'core',
-    load: () => [require('../controllers/providerController').checkApprovalStatus],
+    // The provider's own token (issued at email verification), never an email.
+    load: () => [
+      require('../middleware/authMiddleware').protect,
+      require('../middleware/authMiddleware').providerOnly,
+      require('../controllers/providerController').checkApprovalStatus,
+    ],
   },
 
   // Signed direct uploads to Cloudinary (avatars, dispute photos, health

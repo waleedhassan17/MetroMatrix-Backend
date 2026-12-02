@@ -2605,6 +2605,10 @@ paths:
         - bearerAuth: []
       x-guards:
         - requirePermission(canManageHomeServices)
+      description: >-
+        Provider search is ranked by distance, rating and completion record
+        (quality) only; there is no learned model and no ranking mode. Sending
+        any other matching weight, or `ranking`, is a validation error.
       requestBody:
         required: false
         content:
@@ -2612,6 +2616,37 @@ paths:
             schema:
               type: object
               additionalProperties: true
+              properties:
+                matchingWeights:
+                  type: object
+                  additionalProperties: false
+                  required: [distance, rating, quality]
+                  description: Each 0–1; the three must add up to 1.
+                  properties:
+                    distance:
+                      type: number
+                      minimum: 0
+                      maximum: 1
+                    rating:
+                      type: number
+                      minimum: 0
+                      maximum: 1
+                    quality:
+                      type: number
+                      minimum: 0
+                      maximum: 1
+                      description: Completion record.
+                defaultSearchRadiusKm:
+                  type: number
+                onlineStaleMinutes:
+                  type: number
+                  description: How recently a provider must have been seen to show as online (display only).
+                minPayoutAmount:
+                  type: number
+                avgUrbanSpeedKmh:
+                  type: number
+                reason:
+                  type: string
   /api/admin/login:
     post:
       tags:
@@ -3237,14 +3272,26 @@ paths:
                 additionalProperties: true
         '400':
           $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '409':
           $ref: '#/components/responses/Conflict'
-      security: []
+      description: >-
+        Called by the provider app after email verification. Requires the
+        provider's own access token (the one email verification issues); the
+        provider is the token's owner, never an email in the body.
+      security:
+        - bearerAuth: []
+      x-guards:
+        - providerOnly
   /api/admin/provider-submissions/check-status:
     get:
       tags:
         - Provider onboarding (not admin console)
       operationId: getAdminProviderSubmissionsCheckStatus
+      description: The signed-in provider's own approval status. Requires the provider's own access token.
       responses:
         '200':
           description: Legacy provider-app shape (not the admin envelope).
@@ -3253,9 +3300,14 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
-        '400':
-          $ref: '#/components/responses/ValidationFailed'
-      security: []
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      security:
+        - bearerAuth: []
+      x-guards:
+        - providerOnly
   /api/admin/providers:
     get:
       tags:
@@ -6625,6 +6677,7 @@ paths:
       tags:
         - Machine learning
       operationId: listAdminMlModels
+      description: Forecast and recommendation models. Provider search uses no model.
       responses:
         '200':
           description: OK

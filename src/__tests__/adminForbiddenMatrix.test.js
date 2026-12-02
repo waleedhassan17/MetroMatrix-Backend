@@ -19,8 +19,6 @@ const PUBLIC = new Set([
   'POST /api/admin/login',
   'POST /api/admin/auth/login/totp',
   'POST /api/admin/auth/refresh-token',
-  'POST /api/admin/provider-submissions',
-  'GET /api/admin/provider-submissions/check-status',
 ]);
 const isPermissionGuard = (m) => /^requirePermission\(/.test(m) || m === 'requireSuperAdmin';
 const fill = (p) => p.replace(/\([^)]*\)/g, '').replace(/:\w+/g, () => new mongoose.Types.ObjectId().toString());

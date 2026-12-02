@@ -6,7 +6,8 @@
  * record, slot marked unavailable, confirmation notification) → pay from
  * wallet → doctor confirms → doctor completes → doctor writes prescription →
  * patient views + downloads PDF → patient reviews → doctor rating updates →
- * admin sees the appointment in the admin list.
+ * admin sees the appointment in the admin list → doctor turns on auto-confirm
+ * and a new booking arrives already confirmed.
  *
  * Prereqs: server running, seed-healthcare.js + seed-accounts.js run once.
  * Run:     API_URL=http://localhost:5000 node scripts/smoke-healthcare.js
@@ -236,6 +237,55 @@ const auth = (t) => ({ headers: { Authorization: `Bearer ${t}` } });
   // 14. Security probe: patient cannot create a specialty (H1)
   res = await api.post('/v1/healthcare/specialties', { name: 'Hacked Specialty' }, auth(patientToken));
   step('patient blocked from creating a specialty (403, H1)', res.status === 403, `status ${res.status}`);
+
+  // 15. Doctor auto-confirm: with the switch on, a booking starts confirmed.
+  res = await api.get('/v1/healthcare/doctors/me', auth(doctorToken));
+  const wasAutoConfirm = Boolean((res.data?.data?.doctor || res.data?.data || {}).autoConfirm);
+  res = await api.patch('/v1/healthcare/doctors/me/availability/settings', { autoConfirm: true }, auth(doctorToken));
+  step('doctor turns on auto-confirm', res.status === 200 && res.data?.data?.settings?.autoConfirm === true, `status ${res.status}`);
+  let autoSlot = await findTodaySlot();
+  for (let hour = 7; hour <= 21 && !autoSlot; hour += 1) {
+    const hh = String(hour).padStart(2, '0');
+    await api.post(
+      '/v1/healthcare/doctors/me/slots',
+      {
+        clinicId: clinic.id || clinic._id,
+        startDate: today,
+        endDate: today,
+        days: [nowLocal.toLocaleDateString('en-US', { weekday: 'long' })],
+        timeRanges: [{ startTime: `${hh}:30`, endTime: `${String(hour + 1).padStart(2, '0')}:00` }],
+        slotDuration: 30,
+        type: 'in-clinic',
+      },
+      auth(doctorToken)
+    );
+    autoSlot = await findTodaySlot();
+  }
+  if (autoSlot) {
+    res = await api.post(
+      '/v1/healthcare/appointments',
+      {
+        slotId: autoSlot.id || autoSlot._id || autoSlot.slotId,
+        doctorId,
+        clinicId: clinic.id || clinic._id,
+        type: 'in-clinic',
+        patientInfo: { name: 'Hamza Yousaf', phone: '03007770001', age: 29, gender: 'male' },
+        symptoms: 'Smoke test auto-confirm booking',
+      },
+      auth(patientToken)
+    );
+    const auto = res.data?.data?.appointment || res.data?.data || {};
+    step('auto-confirmed booking starts as "confirmed"', res.status === 201 && auto.status === 'confirmed', `status ${res.status} ${auto.status}`);
+    const autoId = auto.id || auto._id;
+    if (autoId) {
+      // Leave the doctor's day as it was: the smoke booking is cancelled (it was never paid).
+      await api.patch(`/v1/healthcare/appointments/${autoId}/cancel`, { reason: 'Smoke test cleanup' }, auth(patientToken));
+    }
+  } else {
+    step('auto-confirmed booking starts as "confirmed"', false, 'no free slot today');
+  }
+  res = await api.patch('/v1/healthcare/doctors/me/availability/settings', { autoConfirm: wasAutoConfirm }, auth(doctorToken));
+  step('doctor\'s auto-confirm setting restored', res.status === 200, `autoConfirm ${wasAutoConfirm}`);
 
   console.log(`\nResult: ${passed} passed, ${failed} failed`);
   process.exit(failed === 0 ? 0 : 1);

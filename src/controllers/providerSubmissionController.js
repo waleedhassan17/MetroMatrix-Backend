@@ -6,25 +6,21 @@ const logger = require('../utils/logger');
 /*
  * Provider onboarding submission — called by the PROVIDER app, not the admin
  * console, although it lives under /api/admin/provider-submissions for
- * historical reasons. Moved out of adminController unchanged in behaviour.
+ * historical reasons.
  *
- * Known gap (docs/ADMIN_OPEN_ITEMS.md): it identifies the provider by the
- * email in the request body and needs no token, although email verification
- * already gives the provider one. Requiring that token needs a matching
- * provider-app change.
+ * Both routes require the provider's own access token (protect + providerOnly):
+ * verifying their email issues one (GET /api/verify-email?type=provider and
+ * POST /api/auth/provider/verify-email). The provider is req.user. These used
+ * to identify the provider by an email in the request, so anyone who knew a
+ * verified provider's email could submit documents for them or read their
+ * rejection reason.
  */
 
-// @desc    Submit provider application (PUBLIC - no auth needed)
+// @desc    Submit provider documents for admin review (after email verification)
 // @route   POST /api/admin/provider-submissions
-// @access  Public
-// @desc    Submit provider documents (after email verification)
-// @route   POST /api/admin/provider-submissions
-// @access  Public (but requires providerId from verified email)
-// ⚠️ CRITICAL: Provider profile submission endpoint - NO AUTH REQUIRED
-// Identifies provider by email (not providerId), updates provider record with profile data
+// @access  Provider (own token)
 const submitProviderApplication = asyncHandler(async (req, res) => {
   const {
-    email, // ⚠️ CRITICAL: Provider identified by email
     providerType,
     providerSubType,
     fullName,
@@ -41,21 +37,16 @@ const submitProviderApplication = asyncHandler(async (req, res) => {
     businessName,
   } = req.body;
 
-  // Validate required fields
-  if (!email) {
-    res.status(400);
-    throw new Error('Email is required');
-  }
+  // 1. The provider is whoever the token belongs to. An `email` in the body
+  // (older app builds still send it) is ignored.
+  const provider = await Provider.findById(req.user._id);
 
-  // 1. Find provider by email
-  const provider = await Provider.findOne({ email: email.toLowerCase() });
-  
   if (!provider) {
     res.status(404);
     return res.json({
       success: false,
       error: 'PROVIDER_NOT_FOUND',
-      message: 'No provider found with this email. Please sign up first.'
+      message: 'No provider account found. Please sign up first.'
     });
   }
 
@@ -159,19 +150,11 @@ const submitProviderApplication = asyncHandler(async (req, res) => {
   });
 });
 
-// @desc    Check provider approval status by email (PUBLIC - no auth)
+// @desc    The signed-in provider's own approval status
 // @route   GET /api/admin/provider-submissions/check-status
-// @access  Public
+// @access  Provider (own token). An `email` query parameter is ignored.
 const checkSubmissionStatus = asyncHandler(async (req, res) => {
-  const { email } = req.query;
-
-  if (!email) {
-    res.status(400);
-    throw new Error('Email is required');
-  }
-
-  // Find provider by email
-  const provider = await Provider.findOne({ email: email.toLowerCase() })
+  const provider = await Provider.findById(req.user._id)
     .select('email fullName emailVerified adminVerified status submittedAt approvedAt rejectedAt rejectionReason');
 
   if (!provider) {
@@ -179,7 +162,7 @@ const checkSubmissionStatus = asyncHandler(async (req, res) => {
     return res.json({
       success: false,
       error: 'PROVIDER_NOT_FOUND',
-      message: 'No provider found with this email'
+      message: 'No provider account found'
     });
   }
 

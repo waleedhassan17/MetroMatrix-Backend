@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from .timeutil import day_range
 
 QA_REGEX = r"\[QA-E2E"
-CATEGORY_LABELS = {"electricians": "Electricians", "plumbers": "Plumbers", "ac-repairers": "AC repairers"}
+CATEGORY_LABELS = {"electricians": "Electricians", "plumbers": "Plumbers", "ac-repairers": "AC repairers", "cleaners": "Cleaners"}
 
 
 def _day_expr():

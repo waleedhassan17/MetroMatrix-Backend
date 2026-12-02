@@ -16,7 +16,7 @@ const d = URI ? describe : describe.skip;
 const NOW = new Date('2026-09-30T07:00:00Z');
 const minutesAgo = (m) => new Date(NOW.getTime() - m * 60000);
 const CUSTOMER = [74.35, 31.52]; // [lng, lat]
-const WEIGHTS = { distance: 0.4, rating: 0.4, availability: 0.2, quality: 0.15 };
+const WEIGHTS = { distance: 0.4, rating: 0.4, quality: 0.2 };
 const WED_9_TO_5 = { wednesday: { start: '09:00', end: '17:00', isAvailable: true } };
 
 let seq = 0;
@@ -70,8 +70,6 @@ d('discovery pipeline against MongoDB', () => {
           match: searchableProviderFilter('plumber'),
           weights: WEIGHTS,
           sort: 'best',
-          now: NOW,
-          staleMinutes: 30,
           pageN: 1,
           limitN: 50,
           ...opts,
@@ -91,40 +89,34 @@ d('discovery pipeline against MongoDB', () => {
     expect(items[0].scoreBreakdown.distance).toBeGreaterThan(items[1].scoreBreakdown.distance);
   });
 
-  it('available now = online, seen recently, inside today\'s hours', async () => {
+  it('being online never changes the order: the score is distance, rating and completion record', async () => {
     await col.insertMany([
-      provider({ fullName: 'Fresh', isOnline: true, lastSeen: minutesAgo(5) }),
-      provider({ fullName: 'Stale', isOnline: true, lastSeen: minutesAgo(120) }),
-      provider({ fullName: 'Offline', isOnline: false, lastSeen: minutesAgo(1) }),
-      provider({
-        fullName: 'AfterHours',
-        isOnline: true,
-        lastSeen: minutesAgo(1),
-        availability: { wednesday: { start: '06:00', end: '11:00', isAvailable: true } },
-      }),
-      provider({
-        fullName: 'DayOff',
-        isOnline: true,
-        lastSeen: minutesAgo(1),
-        availability: { wednesday: { start: '09:00', end: '17:00', isAvailable: false } },
-      }),
-      // Never set hours: the 09:00–20:00 default applies.
-      provider({ fullName: 'DefaultHours', isOnline: true, lastSeen: minutesAgo(1), availability: {} }),
-      provider({ fullName: 'Paused', isOnline: true, lastSeen: minutesAgo(1), isAvailable: false }),
+      provider({ fullName: 'OnlineFar', isOnline: true, lastSeen: minutesAgo(1), currentLocation: north(10) }),
+      provider({ fullName: 'OfflineNear', isOnline: false, currentLocation: north(1) }),
+    ]);
+    const { items, total } = await run({ availableOnly: true });
+    expect(total).toBe(2); // an old client's "available now" filter hides no one
+    expect(items.map((p) => p.fullName)).toEqual(['OfflineNear', 'OnlineFar']);
+    for (const p of items) {
+      expect(Object.keys(p.scoreBreakdown).sort()).toEqual(['distance', 'quality', 'rating']);
+      const w = WEIGHTS.distance + WEIGHTS.rating + WEIGHTS.quality;
+      const expected =
+        (WEIGHTS.distance * p.scoreBreakdown.distance +
+          WEIGHTS.rating * p.scoreBreakdown.rating +
+          WEIGHTS.quality * p.scoreBreakdown.quality) / w;
+      expect(p.matchingScore).toBeCloseTo(expected, 10);
+      expect(p.availableNow).toBeUndefined();
+    }
+  });
+
+  it('a better completion record ranks first when distance and rating are equal', async () => {
+    await col.insertMany([
+      provider({ fullName: 'Flaky', completedBookings: 3, totalBookings: 12 }),
+      provider({ fullName: 'Reliable', completedBookings: 12, totalBookings: 12 }),
     ]);
     const { items } = await run({});
-    const now = Object.fromEntries(items.map((p) => [p.fullName, p.availableNow]));
-    expect(now).toEqual({
-      Fresh: true,
-      Stale: false,
-      Offline: false,
-      AfterHours: false,
-      DayOff: false,
-      DefaultHours: true,
-      Paused: false,
-    });
-    const onlyNow = await run({ availableOnly: true });
-    expect(onlyNow.items.map((p) => p.fullName).sort()).toEqual(['DefaultHours', 'Fresh']);
+    expect(items.map((p) => p.fullName)).toEqual(['Reliable', 'Flaky']);
+    expect(items[0].scoreBreakdown.quality).toBeGreaterThan(items[1].scoreBreakdown.quality);
   });
 
   it('a Bayesian rating keeps one 5★ review from outranking two hundred 4.8★', async () => {

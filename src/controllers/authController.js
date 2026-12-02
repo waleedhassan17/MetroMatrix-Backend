@@ -411,74 +411,6 @@ const loginProvider = asyncHandler(async (req, res) => {
   });
 });
 
-// @desc    Google OAuth callback
-// @route   GET /api/auth/google/callback
-// @access  Public
-const googleAuth = asyncHandler(async (req, res) => {
-  const { user, info } = req;
-
-  if (user && user.isActive === false) {
-    return res.redirect(`${process.env.CLIENT_URL}/auth/error`);
-  }
-
-  if (user) {
-    const tokens = generateTokens(user._id, {
-      userType: 'user',
-      email: user.email
-    });
-    
-    // Update refresh token
-    user.lastLoginDate = Date.now();
-    await user.save();
-    await startRefreshSession(user, tokens.refreshToken);
-    
-    // Redirect to mobile app with tokens
-    const params = new URLSearchParams({
-      token: tokens.accessToken,
-      refresh: tokens.refreshToken,
-      type: info.type,
-      profileComplete: user.profileComplete,
-    });
-    
-    res.redirect(`${process.env.CLIENT_URL}/auth/success?${params}`);
-  } else {
-    res.redirect(`${process.env.CLIENT_URL}/auth/error`);
-  }
-});
-
-// @desc    Facebook OAuth callback
-// @route   GET /api/auth/facebook/callback
-// @access  Public
-const facebookAuth = asyncHandler(async (req, res) => {
-  const { user, info } = req;
-
-  if (user && user.isActive === false) {
-    return res.redirect(`${process.env.CLIENT_URL}/auth/error`);
-  }
-
-  if (user) {
-    const tokens = generateTokens(user._id, {
-      userType: 'user',
-      email: user.email
-    });
-    
-    user.lastLoginDate = Date.now();
-    await user.save();
-    await startRefreshSession(user, tokens.refreshToken);
-    
-    const params = new URLSearchParams({
-      token: tokens.accessToken,
-      refresh: tokens.refreshToken,
-      type: info.type,
-      profileComplete: user.profileComplete,
-    });
-    
-    res.redirect(`${process.env.CLIENT_URL}/auth/success?${params}`);
-  } else {
-    res.redirect(`${process.env.CLIENT_URL}/auth/error`);
-  }
-});
-
 // ===== MOBILE SOCIAL LOGIN ENDPOINTS =====
 
 // @desc    Google login for mobile apps (Firebase ID Token verification)
@@ -1862,8 +1794,8 @@ const sendProviderVerificationEmail = asyncHandler(async (req, res) => {
   });
 
   // Send verification email
-  const baseUrl = process.env.CLIENT_URL || 'http://localhost:3000';
-  const verificationUrl = `${baseUrl}/verify-email?token=${token}&type=provider`;
+  // The /verify-email page is served by this backend, not by a web client.
+  const verificationUrl = buildVerificationUrl(token, 'provider');
 
   await sendEmail({
     email: email,
@@ -1934,12 +1866,47 @@ const verifyEmailToken = asyncHandler(async (req, res) => {
       verification.verified = true;
       await verification.save();
 
+      // When the provider account already exists, verify it and issue the
+      // same limited onboarding session GET /api/verify-email does: document
+      // submission (POST /api/admin/provider-submissions) needs that token.
+      const provider = await Provider.findOne({ email: String(verification.email).toLowerCase() });
+      let session = {};
+      if (provider && provider.isActive !== false) {
+        if (provider.emailVerified !== 'active') {
+          provider.emailVerified = 'active';
+          provider.status = 'email_verified';
+          provider.onboardingStatus = 'pending_documents';
+        }
+        const tokens = generateTokens(provider._id, {
+          userType: 'provider',
+          email: provider.email,
+          onboardingStatus: provider.onboardingStatus,
+        });
+        await provider.save();
+        await startRefreshSession(provider, tokens.refreshToken);
+        session = {
+          userType: 'provider',
+          tokenType: 'LIMITED',
+          provider: {
+            id: provider._id,
+            email: provider.email,
+            fullName: provider.fullName,
+            emailVerified: provider.emailVerified,
+            adminVerified: provider.adminVerified,
+            status: provider.status,
+          },
+          accessToken: tokens.accessToken,
+          refreshToken: tokens.refreshToken,
+        };
+      }
+
       res.json({
         success: true,
         message: 'Email verified successfully! You can now submit your provider application.',
         emailVerified: true,
         email: verification.email,
         nextStep: 'submit_application',
+        ...session,
       });
     } else {
       // For users: Use PendingSignup model (existing flow)
@@ -2105,7 +2072,17 @@ const verifyProviderEmail = asyncHandler(async (req, res) => {
     provider.emailVerificationExpire = undefined;
     provider.emailVerificationAttempts = 0;
     provider.onboardingStatus = 'pending_documents';
+
+    // A limited session for onboarding, the same one GET /api/verify-email
+    // issues: it is what POST /api/admin/provider-submissions now requires.
+    // Provider sign-in itself stays closed until an admin approves them.
+    const tokens = generateTokens(provider._id, {
+      userType: 'provider',
+      email: provider.email,
+      onboardingStatus: 'pending_documents',
+    });
     await provider.save();
+    await startRefreshSession(provider, tokens.refreshToken);
 
     logger.debug(`✅ Provider email verified: ${provider.email}`);
 
@@ -2113,6 +2090,8 @@ const verifyProviderEmail = asyncHandler(async (req, res) => {
       success: true,
       message: 'Email verified successfully',
       emailVerified: true,
+      userType: 'provider',
+      tokenType: 'LIMITED',
       provider: {
         id: provider._id,
         email: provider.email,
@@ -2120,8 +2099,9 @@ const verifyProviderEmail = asyncHandler(async (req, res) => {
         emailVerified: 'active',
         adminVerified: 'pending',
         status: 'email_verified'
-      }
-      // ⚠️ IMPORTANT: NO TOKENS - provider must submit profile and get admin approval before login
+      },
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
     });
   } catch (error) {
     logger.error('❌ Provider verification error:', error);
@@ -2300,8 +2280,7 @@ const resendProviderVerification = asyncHandler(async (req, res) => {
   await provider.save();
 
   // Create verification URL
-  const baseUrl = process.env.API_URL || process.env.CLIENT_URL || 'http://localhost:5000';
-  const verificationUrl = `${baseUrl}/verify-email?token=${token}&type=provider`;
+  const verificationUrl = buildVerificationUrl(token, 'provider');
   
   logger.debug('📧 Resending provider verification email to:', email);
   // Contains the raw verification token — anyone with log access could
@@ -2366,8 +2345,6 @@ module.exports = {
   loginUser,
   registerProvider,
   loginProvider,
-  googleAuth,
-  facebookAuth,
   googleLogin,                // ✅ Mobile Google login (Firebase ID Token)
   googleSignup,               // ✅ Mobile Google signup (Firebase ID Token) - Creates new user only
   facebookLogin,              // ✅ Mobile Facebook login (Access Token)

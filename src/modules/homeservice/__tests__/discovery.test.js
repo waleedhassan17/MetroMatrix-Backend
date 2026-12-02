@@ -30,11 +30,24 @@ describe('discovery: time and sort helpers', () => {
     expect(normalizeSort(raw)).toBe(expected);
   });
 
-  it('normalises weights by their sum, so a fourth weight never inflates scores', () => {
-    const w = normalisedWeights({ distance: 0.4, rating: 0.4, availability: 0.2, quality: 0.15 });
-    expect(w.distance + w.rating + w.availability + w.quality).toBeCloseTo(1, 10);
-    expect(normalisedWeights({})).toEqual({ distance: 0.25, rating: 0.25, availability: 0.25, quality: 0.25 });
+  it('normalises the three weights (distance, rating, completion record) by their sum', () => {
+    const w = normalisedWeights({ distance: 0.4, rating: 0.4, quality: 0.2 });
+    expect(w.distance + w.rating + w.quality).toBeCloseTo(1, 10);
+    expect(Object.keys(w).sort()).toEqual(['distance', 'quality', 'rating']);
+    expect(normalisedWeights({ distance: 2, rating: 2, quality: 1 })).toEqual({ distance: 0.4, rating: 0.4, quality: 0.2 });
+    const even = normalisedWeights({});
+    expect(even.distance).toBeCloseTo(1 / 3, 10);
+    expect(even.rating).toBeCloseTo(1 / 3, 10);
+    expect(even.quality).toBeCloseTo(1 / 3, 10);
     expect(normalisedWeights({ distance: -3, rating: 1 }).distance).toBe(0);
+  });
+
+  it('ignores a stored legacy availability weight', () => {
+    expect(normalisedWeights({ distance: 0.4, rating: 0.4, availability: 0.2, quality: 0.2 })).toEqual({
+      distance: 0.4,
+      rating: 0.4,
+      quality: 0.2,
+    });
   });
 
   it('every sort ends in a unique tie-break, so pages never repeat or skip a provider', () => {
@@ -54,10 +67,8 @@ describe('discovery: pipeline shape', () => {
     centre: [74.3, 31.5],
     radiusMeters: 15000,
     match: { providerType: 'home_service' },
-    weights: { distance: 0.4, rating: 0.4, availability: 0.2, quality: 0.15 },
+    weights: { distance: 0.4, rating: 0.4, quality: 0.2 },
     sort: 'best',
-    now: new Date('2026-09-30T07:00:00Z'),
-    staleMinutes: 30,
     pageN: 2,
     limitN: 10,
   };
@@ -75,11 +86,16 @@ describe('discovery: pipeline shape', () => {
     expect(p[p.length - 2].$sort).toBeDefined();
   });
 
-  it('adds the availableNow filter only when asked', () => {
-    const without = JSON.stringify(buildDiscoveryPipeline({ ...base, hasLocation: true }));
-    const withIt = buildDiscoveryPipeline({ ...base, hasLocation: true, availableOnly: true });
-    expect(without).not.toMatch(/"\$match":\{"availableNow":true\}/);
-    expect(withIt.some((st) => st.$match && st.$match.availableNow === true)).toBe(true);
+  it('scores with exactly three terms — distance, rating, completion record — and never by presence', () => {
+    for (const hasLocation of [true, false]) {
+      const p = buildDiscoveryPipeline({ ...base, hasLocation, availableOnly: true });
+      const breakdown = p.find((st) => st.$addFields && st.$addFields.scoreBreakdown).$addFields.scoreBreakdown;
+      expect(Object.keys(breakdown).sort()).toEqual(['distance', 'quality', 'rating']);
+      const score = p.find((st) => st.$addFields && st.$addFields.matchingScore).$addFields.matchingScore.$add;
+      expect(score).toHaveLength(3);
+      const json = JSON.stringify(p);
+      expect(json).not.toMatch(/availableNow|isOnline|lastSeen/);
+    }
   });
 
   it('a "within X km" filter drops providers whose distance is unknown', () => {
@@ -87,11 +103,6 @@ describe('discovery: pipeline shape', () => {
     expect(p.some((st) => st.$match && st.$match.distanceKnown === true)).toBe(true);
   });
 
-  it('uses the presence window from settings', () => {
-    const p = JSON.stringify(buildDiscoveryPipeline({ ...base, hasLocation: false, staleMinutes: 10 }));
-    // 07:00Z − 10 min
-    expect(p).toContain('2026-09-30T06:50:00.000Z');
-  });
 });
 
 describe('service base', () => {

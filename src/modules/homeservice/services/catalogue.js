@@ -28,6 +28,12 @@ const SERVICES_BY_SUBTYPE = {
     ['repair', 'Fault repair', 'Repair PCB, capacitor, fan motor and compressor faults', 2.5, '1-3 hours', 'build'],
     ['install', 'Installation & shifting', 'Install a new split unit or move an existing one', 4, '3-4 hours', 'swap-horizontal'],
   ],
+  cleaner: [
+    ['standard', 'Standard home cleaning', 'Dusting, sweeping, mopping and tidying the rooms you choose', 1, '2-3 hours', 'brush'],
+    ['deep', 'Kitchen & bathroom deep clean', 'Degrease the kitchen, scrub and descale bathrooms, tiles and fittings', 1.5, '2-4 hours', 'sparkles'],
+    ['sofa', 'Sofa & carpet shampoo', 'Shampoo and vacuum sofas, carpets and rugs', 2, '2-3 hours', 'bed'],
+    ['full', 'Full-home deep clean', 'Every room top to bottom, including kitchen, bathrooms and windows', 3, '5-8 hours', 'home'],
+  ],
 };
 
 /** Round to a price a person would quote: the nearest Rs. 50. */

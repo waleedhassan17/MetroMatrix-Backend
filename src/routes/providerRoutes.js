@@ -42,8 +42,8 @@ const ratingRules = [
 ];
 
 // ===== PUBLIC ROUTES (no auth required) =====
-// ✅ NEW: Check provider approval status (no auth)
-router.get('/approval-status', checkApprovalStatus);
+// The signed-in provider's own approval status (their token, never an email).
+router.get('/approval-status', protect, providerOnly, checkApprovalStatus);
 
 // Get all providers
 router.get('/', optionalAuth, getProviders);

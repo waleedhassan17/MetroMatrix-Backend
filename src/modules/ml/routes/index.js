@@ -11,7 +11,7 @@ const adminC = require('../controllers/adminMlController');
 const recsC = require('../controllers/recsController');
 const searchC = require('../controllers/serviceSearchController');
 
-// Interaction log (feeds recommendations and ranking).
+// Interaction log (feeds recommendations).
 router.post('/events', optionalAuth, eventC.postEvents);
 
 // Recommendations — every item re-checked against today's visibility rules.
@@ -26,7 +26,7 @@ router.get('/search/services', require('../../../gateway/rateLimit').limiter('nl
 
 // Model registry, for admins.
 router.get('/admin/ml/models', protect, adminOnly, requirePermission('canViewAnalytics'), adminC.listModels);
-// Activating a model changes live ranking: a settings-level decision.
+// Activating a model changes what forecasts and recommendations serve: a settings-level decision.
 router.post('/admin/ml/models/:id/activate', protect, adminOnly, requirePermission('canManageSettings'), adminC.activateModel);
 router.post('/admin/ml/models/:id/archive', protect, adminOnly, requirePermission('canManageSettings'), adminC.archiveModel);
 router.get('/admin/ml/runs', protect, adminOnly, requirePermission('canViewAnalytics'), adminC.listRuns);

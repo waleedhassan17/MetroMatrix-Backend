@@ -1,26 +1,26 @@
 /**
- * Provider matching score (FYP report §5.4.5):
+ * Provider matching score (FYP-II report): distance (D), rating (R) and
+ * completion record (Q), each in [0, 1].
  *
- *   score = W.distance * distanceScore + W.rating * ratingScore + W.availability * availabilityBonus
+ *   score = W.distance * D + W.rating * R + W.quality * Q
  *
- *   distanceScore     = 1 - min(distance / radius, 1)
- *   ratingScore       = rating / 5
- *   availabilityBonus = 1 if provider is online (and within working hours), else 0
+ *   D = 1 - min(distance / radius, 1)
+ *   R = rating / 5
+ *   Q = completion rate (completed + 1) / (total + 2)
  *
- * The weights are hardcoded for FYP-I and intended to be LEARNED from booking
- * outcomes in FYP-II. Admin can tune them via /api/admin/homeservice/settings
- * (settingsService) — matchingWeights there overrides these defaults.
+ * These are the default weights. Admins tune them via
+ * /api/admin/homeservice/settings (settingsService); matchingWeights there
+ * overrides these.
  *
- * This is the FYP-I reference formula, kept as documented. The LIVE ranking
- * (services/discoveryPipeline.js) extends it: availability means available
- * now (online, recently seen, inside working hours), rating is a Bayesian
- * average, a completion-rate quality term is added, and the weighted sum is
- * normalised by the sum of the weights.
+ * This is the reference formula, kept simple for the unit tests. The LIVE
+ * ranking (services/discoveryPipeline.js) computes the same three terms in
+ * MongoDB, uses a Bayesian average for R, and normalises the weighted sum by
+ * the sum of the weights.
  */
 const MATCHING_WEIGHTS = {
   distance: 0.4,
   rating: 0.4,
-  availability: 0.2,
+  quality: 0.2,
 };
 
 // Average urban driving speed for ETA estimates. 25 km/h reflects dense
@@ -31,14 +31,16 @@ const AVG_URBAN_SPEED_KMH = 25;
  * Pure scoring function — used both by the aggregation pipeline builder and
  * by unit tests that prove the documented algorithm is implemented.
  */
-function matchingScore({ distanceMeters, radiusMeters, rating, isOnline }, weights = MATCHING_WEIGHTS) {
+function matchingScore({ distanceMeters, radiusMeters, rating, completedBookings = 0, totalBookings = 0 }, weights = MATCHING_WEIGHTS) {
   const distanceScore = 1 - Math.min(distanceMeters / radiusMeters, 1);
   const ratingScore = (rating || 0) / 5;
-  const availabilityBonus = isOnline ? 1 : 0;
+  const done = Math.max(0, completedBookings || 0);
+  const total = Math.max(done, totalBookings || 0);
+  const qualityScore = (done + 1) / (total + 2);
   return (
     weights.distance * distanceScore +
     weights.rating * ratingScore +
-    weights.availability * availabilityBonus
+    weights.quality * qualityScore
   );
 }
 

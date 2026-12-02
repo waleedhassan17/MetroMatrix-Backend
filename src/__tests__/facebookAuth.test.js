@@ -11,8 +11,9 @@
  *   - a Facebook email matching an existing account gets linked, not
  *     duplicated
  *   - an invalid/expired/not-ours token -> 401
- *   - FACEBOOK_APP_ID/SECRET missing -> 503, not a crash, on both the
- *     mobile token endpoints and the browser OAuth entry point
+ *   - FACEBOOK_APP_ID/SECRET missing -> 503, not a crash, on the mobile
+ *     token endpoints
+ *   - the browser redirect flow (GET /api/auth/facebook) is gone
  *
  * What this file DOES NOT prove: that clicking through Facebook's real
  * login dialog in a browser/device actually works, or that a Tester/
@@ -291,25 +292,14 @@ describe('POST /api/auth/facebook-signup', () => {
   });
 });
 
-describe('GET /api/auth/facebook (browser OAuth entry point)', () => {
-  it('returns 503 without crashing when FACEBOOK_APP_ID/SECRET are missing', async () => {
-    const facebookAuthStatus = require('../config/facebookAuthStatus');
-    const originalConfigured = facebookAuthStatus.configured;
-    facebookAuthStatus.configured = false;
+describe('browser OAuth redirect flow (removed: Android and iOS sign in natively)', () => {
+  it.each(['/api/auth/facebook', '/api/auth/facebook/callback'])('GET %s is no longer a route', async (path) => {
+    const authRoutes = require('../routes/authRoutes');
+    const app = express();
+    app.use(express.json());
+    app.use('/api/auth', authRoutes);
 
-    try {
-      const authRoutes = require('../routes/authRoutes');
-      const app = express();
-      app.use(express.json());
-      app.use('/api/auth', authRoutes);
-
-      const res = await request(app).get('/api/auth/facebook');
-
-      expect(res.status).toBe(503);
-      expect(res.body.success).toBe(false);
-      expect(res.body.error).toBe('FACEBOOK_AUTH_NOT_CONFIGURED');
-    } finally {
-      facebookAuthStatus.configured = originalConfigured;
-    }
+    const res = await request(app).get(path);
+    expect(res.status).toBe(404);
   });
 });

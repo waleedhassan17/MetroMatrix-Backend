@@ -587,6 +587,8 @@
     "path": "/api/admin/provider-submissions",
     "middleware": [
       "apiRateLimit",
+      "protect",
+      "providerOnly",
       "anonymous",
       "asyncHandler"
     ]
@@ -596,6 +598,8 @@
     "path": "/api/admin/provider-submissions/check-status",
     "middleware": [
       "apiRateLimit",
+      "protect",
+      "providerOnly",
       "asyncHandler"
     ]
   },
@@ -1018,26 +1022,6 @@
     ]
   },
   {
-    "method": "GET",
-    "path": "/api/auth/error",
-    "middleware": [
-      "apiRateLimit",
-      "authRateLimit",
-      "anonymous",
-      "anonymous"
-    ]
-  },
-  {
-    "method": "GET",
-    "path": "/api/auth/facebook",
-    "middleware": [
-      "apiRateLimit",
-      "authRateLimit",
-      "anonymous",
-      "anonymous"
-    ]
-  },
-  {
     "method": "POST",
     "path": "/api/auth/facebook-login",
     "middleware": [
@@ -1064,17 +1048,6 @@
     ]
   },
   {
-    "method": "GET",
-    "path": "/api/auth/facebook/callback",
-    "middleware": [
-      "apiRateLimit",
-      "authRateLimit",
-      "anonymous",
-      "anonymous",
-      "asyncHandler"
-    ]
-  },
-  {
     "method": "POST",
     "path": "/api/auth/forgot-password",
     "middleware": [
@@ -1085,16 +1058,6 @@
       "middleware",
       "validate",
       "asyncHandler"
-    ]
-  },
-  {
-    "method": "GET",
-    "path": "/api/auth/google",
-    "middleware": [
-      "apiRateLimit",
-      "authRateLimit",
-      "anonymous",
-      "anonymous"
     ]
   },
   {
@@ -1120,17 +1083,6 @@
       "middleware",
       "middleware",
       "validate",
-      "asyncHandler"
-    ]
-  },
-  {
-    "method": "GET",
-    "path": "/api/auth/google/callback",
-    "middleware": [
-      "apiRateLimit",
-      "authRateLimit",
-      "anonymous",
-      "anonymous",
       "asyncHandler"
     ]
   },
@@ -1329,16 +1281,6 @@
     ]
   },
   {
-    "method": "GET",
-    "path": "/api/auth/success",
-    "middleware": [
-      "apiRateLimit",
-      "authRateLimit",
-      "anonymous",
-      "anonymous"
-    ]
-  },
-  {
     "method": "POST",
     "path": "/api/auth/user/check-verification-status",
     "middleware": [
@@ -1472,17 +1414,6 @@
     "middleware": [
       "apiRateLimit",
       "protect",
-      "asyncHandler",
-      "asyncHandler"
-    ]
-  },
-  {
-    "method": "POST",
-    "path": "/api/bookings/:id/verify-identity",
-    "middleware": [
-      "apiRateLimit",
-      "protect",
-      "userOnly",
       "asyncHandler",
       "asyncHandler"
     ]
@@ -1769,6 +1700,8 @@
     "path": "/api/provider/approval-status",
     "middleware": [
       "apiRateLimit",
+      "protect",
+      "providerOnly",
       "asyncHandler"
     ]
   },
@@ -1935,17 +1868,6 @@
   {
     "method": "POST",
     "path": "/api/provider/jobs/:jobId/finalize",
-    "middleware": [
-      "apiRateLimit",
-      "protect",
-      "providerOnly",
-      "asyncHandler",
-      "asyncHandler"
-    ]
-  },
-  {
-    "method": "POST",
-    "path": "/api/provider/jobs/:jobId/identity-token",
     "middleware": [
       "apiRateLimit",
       "protect",
@@ -2171,6 +2093,8 @@
     "path": "/api/providers/approval-status",
     "middleware": [
       "apiRateLimit",
+      "protect",
+      "providerOnly",
       "asyncHandler"
     ]
   },

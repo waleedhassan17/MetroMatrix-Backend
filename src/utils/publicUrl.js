@@ -28,7 +28,7 @@ const normalize = (raw) => raw.trim().replace(/\/+$/, '').replace(/\/api$/i, '')
  * @returns {string} the backend's public origin, without a trailing slash.
  */
 const getPublicBaseUrl = () => {
-  const configured = process.env.API_URL || process.env.CLIENT_URL;
+  const configured = process.env.API_URL;
 
   if (!configured) {
     if (!warnedAboutMissing) {
@@ -50,7 +50,7 @@ const getPublicBaseUrl = () => {
   if (/herokuapp\.com/i.test(baseUrl) && !warnedAboutHeroku) {
     warnedAboutHeroku = true;
     console.warn(
-      `⚠️  API_URL/CLIENT_URL points at a Heroku host (${baseUrl}). MetroMatrix now runs on Vercel; ` +
+      `⚠️  API_URL points at a Heroku host (${baseUrl}). MetroMatrix now runs on Vercel; ` +
       'emailed links to this host will 404. Update API_URL in Vercel → Settings → Environment Variables ' +
       'to https://metro-matrix-backend.vercel.app and redeploy.'
     );

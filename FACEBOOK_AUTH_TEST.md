@@ -1,5 +1,7 @@
 # Facebook Auth — Manual Test Checklist
 
+> **Dec 2026:** the browser redirect flow (`GET /api/auth/facebook`, its callback, `FACEBOOK_CALLBACK_URL`, `BACKEND_URL`, `CLIENT_URL`) has been removed. The app is Android and iOS only and signs in natively: it posts a Facebook access token to `POST /api/auth/facebook-login` (or `/facebook-signup`), checked with `FACEBOOK_APP_ID` / `FACEBOOK_APP_SECRET`. Only those rows and the native sign-in checks below still apply.
+
 The code-level work (callback URL, stateless JWT issuance, server-side token validation via
 `debug_token`, the no-email case, find-or-create/linking, fail-clean-not-crash, unit tests)
 is done and unit-tested — see `src/__tests__/facebookAuth.test.js` (13/13 passing). **None

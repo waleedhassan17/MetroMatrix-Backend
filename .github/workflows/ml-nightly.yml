@@ -1,11 +1,11 @@
-# Nightly ML batch: demand forecasts, provider-matching model, recommendations.
+# Nightly ML batch: demand forecasts and recommendations.
 #
 # Runs at 03:00 Pakistan time. Each job records itself in ml_job_runs and
 # writes only ml_* collections (ml/mm_ml/db.py refuses anything else). Use a
 # dedicated Atlas user: read on the source collections, readWrite on ml_*.
 #
 # Secrets: ML_MONGODB_URI (that user's connection string),
-#          API_URL + INTERNAL_API_KEY (to tell the API to drop cached models/recs).
+#          API_URL + INTERNAL_API_KEY (to tell the API to drop cached recommendations).
 name: ml-nightly
 on:
   schedule:
@@ -51,10 +51,6 @@ jobs:
       - name: Demand forecasts
         if: env.HAS_DB == 'true'
         run: python -m mm_ml.jobs.forecast_demand --source "$SOURCE"
-      - name: Provider matching model
-        if: env.HAS_DB == 'true'
-        run: python -m mm_ml.jobs.train_matching --source "$SOURCE"
-        continue-on-error: true
       - name: Recommendations
         if: env.HAS_DB == 'true'
         run: python -m mm_ml.jobs.recommend --source "$SOURCE"
