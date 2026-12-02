@@ -145,14 +145,14 @@ async function trending({ brandId = null } = {}) {
 
 // ── home services ───────────────────────────────────────────────────────────
 
-const CATEGORY_WORD = { electricians: 'an electrician', plumbers: 'a plumber', 'ac-repairers': 'an AC technician' };
+const CATEGORY_WORD = { electricians: 'an electrician', plumbers: 'a plumber', 'ac-repairers': 'an AC technician', cleaners: 'a cleaner' };
 
 /**
  * Providers through the SAME discovery pipeline search uses — same visibility,
- * same reach, same availableNow, same card — so a recommendation can never
- * show someone search would hide, or say "available" when search would not.
+ * same reach, same D/R/Q score, same card — so a recommendation can never
+ * show someone search would hide.
  */
-async function discover(match, origin, settings, limitN, { availableOnly = false } = {}) {
+async function discover(match, origin, settings, limitN) {
   const Provider = require('../../../models/Provider');
   const { buildDiscoveryPipeline } = require('../../homeservice/services/discoveryPipeline');
   const { toDiscoveryCard } = require('../../homeservice/controllers/providerSearchController');
@@ -165,8 +165,6 @@ async function discover(match, origin, settings, limitN, { availableOnly = false
       match,
       weights: settings.matchingWeights,
       sort: 'best',
-      staleMinutes: settings.onlineStaleMinutes,
-      availableOnly,
       pageN: 1,
       limitN,
     })
@@ -175,14 +173,14 @@ async function discover(match, origin, settings, limitN, { availableOnly = false
 }
 
 /** Top providers of one category ('electricians'…) — the search box's preview. */
-async function discoverProviders(category, origin, { availableOnly = false, limit = 3 } = {}) {
+async function discoverProviders(category, origin, { limit = 3 } = {}) {
   const { searchableProviderFilter } = require('../../homeservice/services/providerVisibility');
   const { CATEGORY_TO_SUBTYPE } = require('../../homeservice/services/serializers');
   const { getHomeserviceSettings } = require('../../homeservice/services/settingsService');
   const subtype = CATEGORY_TO_SUBTYPE[category];
   if (!subtype) return [];
   const settings = await getHomeserviceSettings({ cached: true });
-  return discover(searchableProviderFilter(subtype), origin, settings, limit, { availableOnly });
+  return discover(searchableProviderFilter(subtype), origin, settings, limit);
 }
 
 async function homeserviceForUser(userId, origin) {

@@ -19,7 +19,12 @@ const PUBLIC_ROUTES = new Set([
   'POST /api/admin/login',
   'POST /api/admin/auth/login/totp',
   'POST /api/admin/auth/refresh-token',
-  // Provider-app onboarding endpoints that live under /api/admin for history.
+]);
+
+// Provider-app onboarding endpoints that live under /api/admin for history.
+// They take the provider's own token (protect + providerOnly), not an admin's,
+// so they name no admin permission.
+const PROVIDER_APP_ROUTES = new Set([
   'POST /api/admin/provider-submissions',
   'GET /api/admin/provider-submissions/check-status',
 ]);
@@ -57,10 +62,23 @@ describe('admin route guards', () => {
 
   it('every admin mutation names the permission that guards it', () => {
     const unguarded = adminRoutes
-      .filter((r) => MUTATING.has(r.method) && !PUBLIC_ROUTES.has(key(r)))
+      .filter((r) => MUTATING.has(r.method) && !PUBLIC_ROUTES.has(key(r)) && !PROVIDER_APP_ROUTES.has(key(r)))
       .filter((r) => !r.middleware.some(isGuard))
       .map(key);
     expect(unguarded).toEqual([]);
+  });
+
+  it('provider onboarding requires the provider\'s own token (protect + providerOnly)', () => {
+    for (const route of PROVIDER_APP_ROUTES) {
+      const row = adminRoutes.find((r) => key(r) === route);
+      expect(row).toBeDefined();
+      expect(row.middleware).toEqual(expect.arrayContaining(['protect', 'providerOnly']));
+      // The token is checked before any upload is accepted: only rate
+      // limiting runs ahead of it.
+      const before = row.middleware.slice(0, row.middleware.indexOf('protect'));
+      expect(before.every((m) => /ratelimit/i.test(m))).toBe(true);
+      expect(row.middleware.indexOf('providerOnly')).toBe(row.middleware.indexOf('protect') + 1);
+    }
   });
 
   it('reads of money, personal, health and audit data name a permission', () => {

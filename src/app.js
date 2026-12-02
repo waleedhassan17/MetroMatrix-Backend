@@ -1,6 +1,5 @@
 const express = require('express');
 const morgan = require('morgan');
-const passport = require('passport');
 const path = require('path');
 const crypto = require('crypto');
 
@@ -91,10 +90,6 @@ app.use('/api/auth/', named('authRateLimit', limiters.auth));
 // general.maintenanceMode — 503 for the user/provider API; admins, health
 // checks, cron and the Stripe webhook stay open.
 app.use(require('./middleware/maintenance'));
-
-// Initialize passport
-app.use(passport.initialize());
-require('./config/passport');
 
 const uploadRoutes = require('./routes/uploadRoutes');
 app.use('/uploads', uploadRoutes);

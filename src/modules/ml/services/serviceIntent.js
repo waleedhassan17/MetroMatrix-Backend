@@ -1,21 +1,23 @@
 /**
- * "My AC is dripping water and not cooling, need someone today"
- *   → { category: 'ac-repairers', availableNow: true }.
+ * "My AC is dripping water and not cooling" → { category: 'ac-repairers' }.
+ * "ghar ki safai karwani hai"               → { category: 'cleaners' }.
  *
  * Customers describe a problem, not a trade. Rules first: weighted keyword
- * signals per trade (English and Roman-Urdu — bijli, pankha, nalka, thanda…),
- * strong words (the trade's own nouns) outweighing weak ones that several
- * trades share ("water", "motor"). Urgency words (urgent, abhi, jaldi, today)
- * ask for providers available right now. Gemini is consulted only when the
+ * signals per trade (English and Roman-Urdu — bijli, pankha, nalka, thanda,
+ * safai…), strong words (the trade's own nouns) outweighing weak ones that
+ * several trades share ("water", "motor"). Gemini is consulted only when the
  * rules found no trade at all in a sentence-length description, and its
- * answer must be one of the three trades or it is ignored. Cached for a day.
+ * answer must be one of the four trades or it is ignored. Cached for a day.
+ *
+ * Urgency words no longer change anything: search is ranked by distance,
+ * rating and completion record only, never by who is online this minute.
  */
 const crypto = require('crypto');
 const { getOrSet } = require('../../../lib/cache');
 const { k } = require('../../../lib/redis');
 const { generateJson } = require('../../../lib/gemini');
 
-const LABELS = { electricians: 'Electrician', plumbers: 'Plumber', 'ac-repairers': 'AC technician' };
+const LABELS = { electricians: 'Electrician', plumbers: 'Plumber', 'ac-repairers': 'AC technician', cleaners: 'Cleaner' };
 
 const SIGNALS = {
   'ac-repairers': {
@@ -38,8 +40,12 @@ const SIGNALS = {
     ],
     weak: ['light', 'lights', 'bulb', 'tube light', 'fan', 'pankha', 'plug', 'power', 'inverter', 'generator', 'voltage', 'wire', 'wires', 'shock', 'meter'],
   },
+  // "water tank" stays with plumbers, so the two trades never compete for it.
+  cleaners: {
+    strong: ['cleaner', 'cleaners', 'cleaning', 'deep clean', 'safai', 'safayi', 'jharu', 'pocha', 'maid'],
+    weak: ['clean', 'dust', 'dusty', 'dirty', 'sofa', 'carpet', 'mopping', 'mop'],
+  },
 };
-const URGENT = ['urgent', 'urgently', 'emergency', 'asap', 'now', 'right now', 'immediately', 'today', 'tonight', 'abhi', 'jaldi', 'foran', 'fori', 'turant'];
 
 function normalise(text) {
   return String(text || '')
@@ -71,7 +77,6 @@ function parseRules(input) {
     category: confident ? top.category : null,
     // When it is a toss-up, offer the contenders instead of guessing.
     candidates: confident ? [] : scores.filter((s) => s.score > 0 && s.score === top.score).map((s) => s.category),
-    availableNow: URGENT.some((w) => has(text, w)),
   };
 }
 
@@ -79,25 +84,25 @@ function cleanLlm(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const category = Object.prototype.hasOwnProperty.call(LABELS, raw.category) ? raw.category : null;
   if (!category) return null;
-  return { category, candidates: [], availableNow: raw.urgent === true };
+  return { category, candidates: [] };
 }
 
 async function understandService(query) {
   const q = String(query || '').trim().slice(0, 200);
-  if (!q) return { interpreted: { category: null, candidates: [], availableNow: false }, source: 'rules' };
-  const key = k('nlq', 'svc', 'v1', crypto.createHash('sha1').update(normalise(q)).digest('hex'));
+  if (!q) return { interpreted: { category: null, candidates: [] }, source: 'rules' };
+  const key = k('nlq', 'svc', 'v2', crypto.createHash('sha1').update(normalise(q)).digest('hex'));
   return getOrSet(key, 24 * 60 * 60, async () => {
     const rules = parseRules(q);
     if (rules.category || rules.candidates.length || q.split(/\s+/).length < 3) return { interpreted: rules, source: 'rules' };
     const llm = cleanLlm(
       await generateJson(
         'A customer in Pakistan describes a home repair problem (English or Roman Urdu). ' +
-          'Classify it as one of: "electricians", "plumbers", "ac-repairers", or "none". ' +
-          'Answer JSON only: {"category": string, "urgent": boolean}. ' +
+          'Classify it as one of: "electricians", "plumbers", "ac-repairers", "cleaners", or "none". ' +
+          'Answer JSON only: {"category": string}. ' +
           `Description: ${JSON.stringify(q)}`
       )
     );
-    if (llm) return { interpreted: { ...llm, availableNow: llm.availableNow || rules.availableNow }, source: 'llm' };
+    if (llm) return { interpreted: llm, source: 'llm' };
     return { interpreted: rules, source: 'rules' };
   });
 }

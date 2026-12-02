@@ -7,26 +7,35 @@ Auth: `Authorization: Bearer <accessToken>` unless marked **public**. Response e
 Canonical booking status: `PENDING → ACCEPTED|REJECTED|CANCELLED → EN_ROUTE → ARRIVED → IN_PROGRESS → COMPLETED`
 (see `src/modules/homeservice/services/statusMap.js`).
 
+Trades (category slug → provider subtype): `electricians` → `electrician`, `plumbers` → `plumber`,
+`ac-repairers` → `ac_repairer`, `cleaners` → `cleaner` (`services/serializers.js`). Each has its own service
+menu priced from the provider's visit charge (`services/catalogue.js`); cleaners offer standard home cleaning
+(×1), kitchen & bathroom deep clean (×1.5), sofa & carpet shampoo (×2) and full-home deep clean (×3).
+
+Ranking ("best match") is distance (D), rating (R) and completion record (Q), each in [0, 1], weighted by the
+admin-set `matchingWeights` and normalised by their sum: `score = (w_d·D + w_r·R + w_q·Q) / (w_d + w_r + w_q)`
+(`services/discoveryPipeline.js`). Every card carries its `scoreBreakdown{distance,rating,quality}`; whether a
+provider is online is shown (`isOnline`) but never changes the order. There is no learned model.
+
 ---
 
 ## Customer endpoints
 
 | Method | Path | Body / Params | Response | Errors |
 |---|---|---|---|---|
-| GET | `/providers?category&lat&lng&maxDistanceKm&minRating&maxPrice&available&search&sort&page&limit` | query (**public**, `optionalAuth`). `sort` = `best` (default) \| `nearest` \| `rating` \| `reviews` \| `price_low` \| `price_high`; `available=true` = *available now* (online, seen in the last `onlineStaleMinutes`, inside today's working hours, PKT) | `{ providers: Provider[] (+distanceKm, distanceApprox, etaMinutes, availableNow, matchingScore, scoreBreakdown{distance,rating,availability,quality}, rankingSource), pagination, searchArea{nearYou,radiusKm,widened}, sort, searchId }` — `$geoNear` on the `providers` 2dsphere index when a location is known, plain `$match` otherwise; cached 30 s per ~1 km cell | 200 always (empty list if none) |
+| GET | `/providers?category&lat&lng&maxDistanceKm&minRating&maxPrice&search&sort&page&limit` | query (**public**, `optionalAuth`). `category` = `electricians` \| `plumbers` \| `ac-repairers` \| `cleaners`; `sort` = `best` (default, the D/R/Q score) \| `nearest` \| `rating` \| `reviews` \| `price_low` \| `price_high`. An `available` filter from an older client is ignored | `{ providers: Provider[] (+distanceKm, distanceApprox, etaMinutes, matchingScore, scoreBreakdown{distance,rating,quality}), pagination, searchArea{nearYou,radiusKm,widened}, sort }` — `$geoNear` on the `providers` 2dsphere index when a location is known, plain `$match` otherwise; cached 30 s per ~1 km cell | 200 always (empty list if none) |
 | GET | `/providers/:providerId` | — | `ProviderDetails` | 404 not found |
 | GET | `/providers/:providerId/reviews?page&limit` | query | paginated review list | — |
 | GET | `/service-categories` | — **(public)** | `ServiceCategory[]` | — |
 | GET | `/user/home` | — | `{ categories, promotions }` | 401 |
 | GET | `/bookings/init/:providerId` | — | `{ provider, addresses, timeSlots }` | 404 provider not found |
-| POST | `/bookings` | `{ providerId, selectedDate, selectedTime, addressId, instructions?, rankingContext?{searchId,position} }` (`rankingContext` credits the search that showed this provider — the matching model's training label) | `BookingConfirmation` | 400 no address, 404 provider |
+| POST | `/bookings` | `{ providerId, selectedDate, selectedTime, addressId, instructions? }` | `BookingConfirmation` | 400 no address, 404 provider |
 | GET | `/bookings/:id` | — | full booking detail | 403 not a participant, 404 |
 | GET | `/bookings/:id/service-status` | — | `ServiceStatus` | 403/404 |
 | GET | `/bookings/:bookingId/tracking` | — | `TrackingData` (last known position) | 403/404 |
 | PATCH | `/bookings/:id/status` | `{ status, reason? }` | `{ bookingId, status }` | 400 illegal transition |
 | POST | `/bookings/:id/cancel` | `{ reason? }` | `{ success, bookingId }` | 400 not cancellable |
 | POST | `/bookings/:id/dispute` | `{ reason, description?, evidence? }` (`evidence` = URLs from `POST /api/uploads/sign`, purpose `dispute_evidence`) | `{ disputeId, status }` | 400 open dispute exists / not your upload |
-| POST | `/bookings/:id/verify-identity` | `{ code }` — the 6-digit doorstep ID code the provider reads out (`userOnly`) | `{ verified, method, verifiedAt, status }`; an `EN_ROUTE` booking becomes `ARRIVED` (no "arrived" push to the customer); provider gets push + room event `identity_verified` | 400 malformed, 409 wrong status / already used, 422 expired / replaced / wrong code (*N tries left*), 429 fifth wrong code |
 | GET | `/user/bookings?status` | query | `UserBooking[]` | 401 |
 | POST | `/user/bookings/:bookingId/cancel` | — | `{ bookingId }` | 400/403 |
 | PATCH | `/user/bookings/:bookingId/status` | `{ status }` | `{ bookingId, status }` | 400 illegal |
@@ -74,8 +83,7 @@ Canonical booking status: `PENDING → ACCEPTED|REJECTED|CANCELLED → EN_ROUTE 
 | PATCH | `/provider/profile` | `{ name?, bio?, price?, city?, experience?, serviceRadius? }` | `Provider` | 401 |
 | PATCH | `/provider/status` / `/provider/online-status` | `{ isOnline, base?: { lat, lng } }` — going online with a position samples the service base, unless the provider pinned one on purpose (and did not opt into `autoUpdateBaseOnOnline`) | `{ isOnline, serviceBase? }` | 401 |
 | PUT | `/provider/location/base` | `{ lat, lng }` (inside Pakistan) — the coarse service base (~500 m grid) search measures distance from; the live track is never stored | `{ serviceBase: { latitude, longitude, source, updatedAt } }` | 400 bad / out-of-country coords |
-| POST | `/provider/heartbeat` | — (every ~2 min while the app is open) | `{ recorded, nextInSeconds }` — keeps `availableNow` honest | 401 |
-| POST | `/provider/jobs/:jobId/identity-token` | — (status `EN_ROUTE`/`ARRIVED`) | `{ code, expiresAt, ttlSeconds: 600 }` — 6 digits, booking-bound, single use, 5 wrong guesses retire it; or `{ alreadyVerified, verifiedAt, method }` | 403 not assigned, 409 wrong status |
+| POST | `/provider/heartbeat` | — (every ~2 min while the app is open) | `{ recorded, nextInSeconds }` — keeps the Online dot on cards honest (never used for order) | 401 |
 | GET | `/provider/earnings?period` | query | `EarningsData` (+ availableBalance, commissionPercent) | 401 |
 | POST | `/provider/earnings/payout` / `/provider/payout-request` | `{ amount, method, accountDetails? }` | `{ payoutId, status }` | 400 below minimum / exceeds available balance |
 | POST | `/provider/location` | `{ latitude, longitude, jobId? }` | `{ distance, duration }` | 400 bad coords |
@@ -98,8 +106,8 @@ Canonical booking status: `PENDING → ACCEPTED|REJECTED|CANCELLED → EN_ROUTE 
 | DELETE | `/admin/service-categories/:id` | — | `{ deleted }` | 404 |
 | GET | `/admin/homeservice/dashboard` | — | tiles: pending approvals, bookings today, GMV today, open disputes, pending payouts, online providers | — |
 | GET | `/admin/homeservice/analytics?from&to` | query | bookings over time/category/status, revenue, commission, avg completion time, cancellation rate, top providers | — |
-| GET | `/admin/homeservice/settings` | — | commission%, cancellation window, radius, matching weights (`distance`, `rating`, `availability`, `quality`), `onlineStaleMinutes`, `ranking{mode: heuristic\|shadow\|blend\|model, blendAlpha, explorationBoost}`, min payout, avg speed | — |
-| PATCH | `/admin/homeservice/settings` | partial | updated settings | — |
+| GET | `/admin/homeservice/settings` | — | radius, matching weights (`distance`, `rating`, `quality` — completion record), `onlineStaleMinutes` (Online dot only), min payout, avg speed | — |
+| PATCH | `/admin/homeservice/settings` | partial; `matchingWeights` must give `distance`, `rating` and `quality`, each 0–1, adding up to 1 | updated settings | 400 any other weight key, or `ranking` |
 
 Every admin mutation above writes an `HSAuditLog` record: admin id, action, target, before/after, reason.
 
@@ -114,10 +122,9 @@ Every admin mutation above writes an `HSAuditLog` record: admin id, action, targ
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/search/services?q&lat&lng` | "My AC is dripping, need someone today" → `{ interpreted{category,label,availableNow,candidates,source:'rules'\|'llm'}, providers[≤3], noneAvailableNow }`. Keyword rules (English + Roman-Urdu) first; Gemini (`GEMINI_API_KEY`) only for descriptions the rules cannot place; rate-limited (`nlq`) |
+| GET | `/search/services?q&lat&lng` | "My AC is dripping" → `{ interpreted{category,label,candidates,source:'rules'\|'llm'}, providers[≤3] }`; "ghar ki safai karwani hai" → `cleaners`. Keyword rules (English + Roman-Urdu) for the four trades first; Gemini (`GEMINI_API_KEY`) only for descriptions the rules cannot place; rate-limited (`nlq`). Urgency words do not filter by who is online |
 | GET | `/recommendations/homeservice?lat&lng` | `userOnly`. "Book again" (providers rated ≥4★) + top matches in the trades this customer books, through the same discovery pipeline as search; `{ source, items[{provider, reason}] }` |
 
-The learned re-ranker (`src/modules/ml/services/rankingService.js`) re-orders the top 50 of a `sort=best` search when the admin ranking mode is `blend`/`model` and an active model passes its parity check; every search logs its impressions (`ml_search_impressions`) with the features used, and bookings are credited through `rankingContext.searchId`.
 
 ---
 

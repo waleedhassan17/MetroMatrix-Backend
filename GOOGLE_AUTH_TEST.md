@@ -1,5 +1,7 @@
 # Google Auth — Manual Test Checklist
 
+> **Dec 2026:** the browser redirect flow (`GET /api/auth/google`, its callback, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL`, `BACKEND_URL`, `CLIENT_URL`) has been removed. The app is Android and iOS only and signs in natively: it posts a Google ID token to `POST /api/auth/google-login` (or `/google-signup`), verified with Firebase Admin. Only the `FIREBASE_*` rows and the native sign-in checks below still apply.
+
 The code-level work (callback URL, stateless JWT issuance, token verification hardening,
 fail-clean-not-crash, find-or-create/linking, unit tests) is done and unit-tested — see
 `src/__tests__/googleAuth.test.js` (11/11 passing). **None of that proves the live OAuth

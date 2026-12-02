@@ -8,7 +8,6 @@ for the Node API to serve. They run nightly in GitHub Actions
 | Job | Writes | Served by |
 |---|---|---|
 | `mm_ml.jobs.forecast_demand` | `ml_demand_forecasts`, `ml_model_registry` (task `demand_forecast`) | `/api/admin/platform/demand`, `/api/insights/demand/mine` |
-| `mm_ml.jobs.train_matching` | `ml_model_artifacts`, `ml_model_registry` (task `provider_matching`) | provider search re-ranking (TensorFlow.js in Node) |
 | `mm_ml.jobs.recommend` | `ml_user_recs`, `ml_item_similarities`, `ml_popular` | recommendation endpoints |
 
 Rules every job follows:

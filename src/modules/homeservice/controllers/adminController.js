@@ -637,14 +637,12 @@ const HS_SETTING_LIMITS = {
   defaultSearchRadiusKm: { min: 1, max: 100, label: 'Search radius' },
   minPayoutAmount: { min: 0, max: 1000000, label: 'Minimum payout' },
   avgUrbanSpeedKmh: { min: 5, max: 120, label: 'Average speed' },
-  // How recently a provider must have been seen to count as "available now".
+  // How recently a provider must have been seen to show as online.
   onlineStaleMinutes: { min: 5, max: 240, label: 'Online freshness (minutes)' },
 };
-const WEIGHT_KEYS = ['distance', 'rating', 'availability'];
-// Optional fourth weight (completion quality). When it is sent, all four must
-// add up to 1; when it is not, the three above must, and quality weighs 0.
-const OPTIONAL_WEIGHT_KEYS = ['quality'];
-const RANKING_MODES = ['heuristic', 'shadow', 'blend', 'model'];
+// Distance (D), rating (R) and completion record (Q). All three are required
+// and must add up to 1.
+const WEIGHT_KEYS = ['distance', 'rating', 'quality'];
 
 function validateHomeserviceSettings(body) {
   const patch = {};
@@ -658,37 +656,19 @@ function validateHomeserviceSettings(body) {
   }
   if (body.matchingWeights !== undefined) {
     const w = body.matchingWeights && typeof body.matchingWeights === 'object' ? body.matchingWeights : {};
-    const keys = [...WEIGHT_KEYS, ...OPTIONAL_WEIGHT_KEYS.filter((k) => w[k] !== undefined)];
-    const values = keys.map((k) => w[k]);
-    if (values.some((v) => typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1)) {
+    const extra = Object.keys(w).filter((k) => !WEIGHT_KEYS.includes(k));
+    const values = WEIGHT_KEYS.map((k) => w[k]);
+    if (extra.length) {
+      problems.push({ field: 'matchingWeights', message: `Unknown matching weight '${extra[0]}': use distance, rating and quality` });
+    } else if (values.some((v) => typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1)) {
       problems.push({ field: 'matchingWeights', message: 'Each matching weight must be a number from 0 to 1' });
     } else if (Math.abs(values.reduce((a, b) => a + b, 0) - 1) > 0.01) {
       problems.push({ field: 'matchingWeights', message: 'The matching weights must add up to 1' });
     } else {
-      patch.matchingWeights = { quality: 0, ...Object.fromEntries(keys.map((k, i) => [k, values[i]])) };
+      patch.matchingWeights = Object.fromEntries(WEIGHT_KEYS.map((k, i) => [k, values[i]]));
     }
   }
-  if (body.ranking !== undefined) {
-    const r = body.ranking && typeof body.ranking === 'object' ? body.ranking : null;
-    const clean = {};
-    if (!r) problems.push({ field: 'ranking', message: 'Ranking must be an object' });
-    else {
-      if (r.mode !== undefined) {
-        if (!RANKING_MODES.includes(r.mode)) problems.push({ field: 'ranking.mode', message: `Ranking mode must be one of ${RANKING_MODES.join(', ')}` });
-        else clean.mode = r.mode;
-      }
-      if (r.blendAlpha !== undefined) {
-        if (typeof r.blendAlpha !== 'number' || r.blendAlpha < 0 || r.blendAlpha > 1) problems.push({ field: 'ranking.blendAlpha', message: 'Blend alpha must be a number from 0 to 1' });
-        else clean.blendAlpha = r.blendAlpha;
-      }
-      if (r.explorationBoost !== undefined) {
-        if (typeof r.explorationBoost !== 'number' || r.explorationBoost < 0 || r.explorationBoost > 0.5) problems.push({ field: 'ranking.explorationBoost', message: 'Exploration boost must be a number from 0 to 0.5' });
-        else clean.explorationBoost = r.explorationBoost;
-      }
-      patch.ranking = clean;
-    }
-  }
-  const unknown = Object.keys(body).filter((k) => !['reason', 'matchingWeights', 'ranking'].includes(k) && !HS_SETTING_LIMITS[k]);
+  const unknown = Object.keys(body).filter((k) => !['reason', 'matchingWeights'].includes(k) && !HS_SETTING_LIMITS[k]);
   for (const key of unknown) problems.push({ field: key, message: `Unknown home-services setting '${key}'` });
   return { patch, problems };
 }

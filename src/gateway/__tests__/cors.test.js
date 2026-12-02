@@ -13,14 +13,13 @@ const request = require('supertest');
 const { connect, disconnect } = require('../../../test/helpers/db');
 const { api } = require('../../../test/helpers/agent');
 
-const ENV_KEYS = ['NODE_ENV', 'CORS_ORIGINS', 'CLIENT_URL'];
+const ENV_KEYS = ['NODE_ENV', 'CORS_ORIGINS'];
 const saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
 
 beforeEach(() => {
   // Read per request by the origin check, so flipping it here is enough.
   process.env.NODE_ENV = 'production';
   delete process.env.CORS_ORIGINS;
-  delete process.env.CLIENT_URL;
 });
 afterEach(() => {
   for (const k of ENV_KEYS) {
@@ -57,12 +56,21 @@ describe('gateway CORS in production', () => {
     expect(res.headers['access-control-expose-headers']).toMatch(/X-Request-Id/);
   });
 
-  it('allows origins named in CORS_ORIGINS and CLIENT_URL, trailing slash or not', async () => {
+  it('allows origins named in CORS_ORIGINS, trailing slash or not', async () => {
     process.env.CORS_ORIGINS = ' https://web.example.com/ , http://192.168.1.10:8081';
-    process.env.CLIENT_URL = 'https://app.example.com';
-    for (const origin of ['https://web.example.com', 'http://192.168.1.10:8081', 'https://app.example.com']) {
+    for (const origin of ['https://web.example.com', 'http://192.168.1.10:8081']) {
       const res = await get(origin);
       expect(res.headers['access-control-allow-origin']).toBe(origin);
+    }
+  });
+
+  it('no longer trusts CLIENT_URL (there is no web client)', async () => {
+    process.env.CLIENT_URL = 'https://app.example.com';
+    try {
+      const res = await get('https://app.example.com');
+      expect(res.headers['access-control-allow-origin']).toBeUndefined();
+    } finally {
+      delete process.env.CLIENT_URL;
     }
   });
 

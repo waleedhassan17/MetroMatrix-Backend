@@ -22,13 +22,6 @@ const { quotedBill } = require('../services/money');
 const { hoursFor, to12h } = require('../services/catalogue');
 const { isRealPoint } = require('../services/geo');
 
-/** The search that led here, if the app passed it on (provider search's searchId). */
-function rankingContextFrom(body) {
-  const rc = body && body.rankingContext;
-  if (!rc || typeof rc.searchId !== 'string' || !/^[0-9a-f-]{36}$/i.test(rc.searchId)) return {};
-  const position = Number(rc.position);
-  return { rankingContext: { searchId: rc.searchId, position: Number.isInteger(position) && position >= 0 ? position : null } };
-}
 const {
   pktDateString,
   pktDayBoundsFromString,
@@ -353,7 +346,6 @@ const createBooking = asyncHandler(async (req, res) => {
     addressLocated: isRealPoint(address.coordinates),
     instructions: String(instructions || '').slice(0, 1000),
     pricing: { estimatedPrice: provider.basePrice || 0, currency: 'PKR' },
-    ...rankingContextFrom(req.body),
     statusHistory: [
       {
         status: STATUS.PENDING,
@@ -438,7 +430,6 @@ const getBooking = asyncHandler(async (req, res) => {
     id: String(b._id),
     status: toConfirmationStatus(b.status),
     canonicalStatus: b.status,
-    identity: require('./identityController').verifiedView(b.identityCheck),
     provider: toBookingProvider(b.provider),
     customer: {
       id: String(b.customer._id),
@@ -507,8 +498,6 @@ const getServiceStatus = asyncHandler(async (req, res) => {
     // client needs the truth to decide whether completion is even a legal move
     // — offering it earlier produced 'Illegal transition ACCEPTED → COMPLETED'.
     canonicalStatus: b.status,
-    // Doorstep identity check: { verifiedAt, method } once done, else null.
-    identity: require('./identityController').verifiedView(b.identityCheck),
     provider: {
       id: String(b.provider._id),
       name: b.provider.fullName,

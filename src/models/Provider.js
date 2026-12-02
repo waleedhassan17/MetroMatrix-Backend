@@ -60,7 +60,7 @@ const providerSchema = new mongoose.Schema(
     },
     providerSubType: {
       type: String,
-      enum: ['electrician', 'plumber', 'ac_repairer', null],
+      enum: ['electrician', 'plumber', 'ac_repairer', 'cleaner', null],
     },
 
     // Professional Information

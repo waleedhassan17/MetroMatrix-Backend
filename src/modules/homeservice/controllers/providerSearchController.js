@@ -19,18 +19,16 @@ const { LAHORE_CENTRE } = require('../services/geo');
 const { SEARCH_NS } = require('../services/discoveryConstants');
 const { getOrSet, ns, hashOf } = require('../../../lib/cache');
 const { k } = require('../../../lib/redis');
-const crypto = require('crypto');
-const MlSearchImpression = require('../../ml/models/MlSearchImpression');
-const { getModelNonBlocking } = require('../../ml/services/modelStore');
-const { rerank, withFeatures } = require('../../ml/services/rankingService');
 
 const ok = (res, data, message, pagination) =>
   res.json({ success: true, data, message, ...(pagination ? { pagination } : {}) });
 
-const HS_CATEGORIES = Object.keys(CATEGORY_TO_SUBTYPE); // electricians | plumbers | ac-repairers
+const HS_CATEGORIES = Object.keys(CATEGORY_TO_SUBTYPE); // electricians | plumbers | ac-repairers | cleaners
 
 /**
- * GET /api/providers — home-service discovery with $geoNear + weighted score.
+ * GET /api/providers — home-service discovery with $geoNear + the D/R/Q
+ * matching score (distance, rating, completion record). The order served is
+ * exactly the server's; each card carries the breakdown that explains it.
  *
  * Falls through (next()) to the legacy provider listing when the request names
  * NO category at all — that is a different endpoint's job.
@@ -58,7 +56,6 @@ const searchProviders = asyncHandler(async (req, res, next) => {
     minRating,
     maxPrice,
     verified,
-    available,
     search,
     sortBy,
     sort,
@@ -104,11 +101,9 @@ const searchProviders = asyncHandler(async (req, res, next) => {
   const fMinRating = Number(minRating || parsedFilters.minRating || 0);
   const fMaxPrice = Number(maxPrice || parsedFilters.maxPrice || 0);
   // `verified` is accepted for older clients but needs no clause: every
-  // provider a customer can see has already been approved.
-  // `available` means available NOW — online, recently seen, inside working
-  // hours — not the `isAvailable` flag, which defaults to true and so used to
-  // filter out nobody.
-  const fAvailable = available === 'true' || parsedFilters.available === true;
+  // provider a customer can see has already been approved. An `available`
+  // filter from an older client is ignored: whether a provider is online is
+  // shown on the card, never used to filter or order.
   const fMaxDistanceKm = Number(maxDistanceKm || parsedFilters.maxDistanceKm || parsedFilters.radiusKm || 0);
 
   // Ranking knobs only — the shared 60 s cache is safe here (never for money).
@@ -164,8 +159,7 @@ const searchProviders = asyncHandler(async (req, res, next) => {
       : [baseKm, ...WIDER_RINGS_KM.filter((r) => r > baseKm)];
   }
 
-  const now = new Date();
-  const runSearchWith = async ({ pageN: pN, limitN: lN }) => {
+  const runSearch = async () => {
     let result = { items: [], total: [] };
     let usedKm = rings[0];
     for (const km of rings) {
@@ -178,86 +172,29 @@ const searchProviders = asyncHandler(async (req, res, next) => {
           match,
           weights: settings.matchingWeights,
           sort: sortKey,
-          now,
-          staleMinutes: settings.onlineStaleMinutes,
-          availableOnly: fAvailable,
           knownDistanceOnly: fMaxDistanceKm > 0,
-          pageN: pN,
-          limitN: lN,
+          pageN,
+          limitN,
         })
       );
       if (result.total[0] && result.total[0].count) break;
     }
     return { items: result.items || [], total: (result.total[0] && result.total[0].count) || 0, usedKm };
   };
-  const runSearch = () => runSearchWith({ pageN, limitN });
 
   // Shared 30 s cache keyed by everything that shapes the answer; customers
   // are bucketed to ~1 km (2 dp), and the namespace is bumped whenever a
-  // provider's availability or base changes.
+  // provider's profile, hours or base changes.
   const cacheKey = k(
     'c', 'hs', 'search', `v${await ns(SEARCH_NS)}`, cat,
     hasLocation ? `${latN.toFixed(2)},${lngN.toFixed(2)}` : 'anywhere',
-    hashOf({ sortKey, fMinRating, fMaxPrice, fAvailable, fMaxDistanceKm, term, baseKm, pageN, limitN })
+    hashOf({ sortKey, fMinRating, fMaxPrice, fMaxDistanceKm, term, baseKm, pageN, limitN })
   );
-  // Stage 2 — the learned model, when one is active and the admin turned it
-  // on. Only "best match" is re-ranked (an explicit sort is the customer's
-  // choice). The top RERANK_POOL candidates are re-ordered and then paged;
-  // past the pool the heuristic order continues.
-  const ranking = settings.ranking || { mode: 'heuristic' };
-  const servedModel = ranking.mode !== 'heuristic' && sortKey === 'best' ? getModelNonBlocking() : null;
-  const pool = Math.min(RERANK_POOL, Math.max(pageN * limitN, limitN));
-  const reranking = Boolean(servedModel) && pageN * limitN <= RERANK_POOL;
-
-  let items;
-  let total;
-  let usedKm;
-  let rankingSource = 'heuristic';
-  let scored = null;
-  if (reranking) {
-    const poolKey = `${cacheKey}:pool${pool}`;
-    const poolPage = { pageN: 1, limitN: pool };
-    const stage1 = await getOrSet(poolKey, SEARCH_CACHE_SEC, () => runSearchWith(poolPage));
-    const ranked = await rerank(stage1.items, { ...ranking, model: servedModel, hasLocation });
-    const start = (pageN - 1) * limitN;
-    items = ranked.items.slice(start, start + limitN);
-    scored = ranked.scored.slice(start, start + limitN);
-    total = stage1.total;
-    usedKm = stage1.usedKm;
-    rankingSource = ranked.rankingSource;
-  } else {
-    ({ items, total, usedKm } = await getOrSet(cacheKey, SEARCH_CACHE_SEC, runSearch));
-  }
+  const { items, total, usedKm } = await getOrSet(cacheKey, SEARCH_CACHE_SEC, runSearch);
   const totalPages = Math.max(1, Math.ceil(total / limitN));
 
-  // What this search showed, with each card's serve-time features — the
-  // matching model's training data. Capped at 250 ms: a slow write must never
-  // slow a search, and a lost impression only costs a little signal.
-  const searchId = crypto.randomUUID();
-  if (Math.random() < IMPRESSION_SAMPLE && items.length) {
-    const features = scored || withFeatures(items, hasLocation).map((r) => ({ features: r.features, heuristicScore: r.p.matchingScore, modelScore: null }));
-    await Promise.race([
-      MlSearchImpression.create({
-        searchId,
-        userId: req.user ? req.user._id : null,
-        category: cat,
-        hasLocation,
-        sort: sortKey,
-        rankingSource,
-        items: items.map((p, i) => ({
-          providerId: p._id,
-          position: (pageN - 1) * limitN + i,
-          heuristicScore: features[i] ? features[i].heuristicScore : p.matchingScore,
-          modelScore: features[i] ? features[i].modelScore : null,
-          features: features[i] ? features[i].features : undefined,
-        })),
-      }).catch((e) => console.warn(`[ml] impression not logged: ${e.message}`)),
-      new Promise((resolve) => setTimeout(resolve, 250)),
-    ]);
-  }
-
   ok(res, {
-    providers: items.map((p) => toDiscoveryCard(p, { hasLocation, avgSpeed: settings.avgUrbanSpeedKmh, rankingSource })),
+    providers: items.map((p) => toDiscoveryCard(p, { hasLocation, avgSpeed: settings.avgUrbanSpeedKmh })),
     pagination: {
       currentPage: pageN,
       totalPages,
@@ -272,15 +209,11 @@ const searchProviders = asyncHandler(async (req, res, next) => {
       widened: hasLocation && !(fMaxDistanceKm > 0) && usedKm > baseKm,
     },
     sort: sortKey,
-    rankingSource,
-    // Pass back on booking (rankingContext) so the outcome can be credited to
-    // the search that produced it.
-    searchId,
   }, 'Providers fetched successfully');
 });
 
-/** One search result as a public card, plus what ranking knows about it. */
-function toDiscoveryCard(p, { hasLocation, avgSpeed, rankingSource = 'heuristic' }) {
+/** One search result as a public card, plus its D/R/Q score breakdown. */
+function toDiscoveryCard(p, { hasLocation, avgSpeed }) {
   const located = p.distanceKnown || p.distanceApprox;
   const showDistance = hasLocation && located && Number.isFinite(p.distanceMeters);
   const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -288,29 +221,21 @@ function toDiscoveryCard(p, { hasLocation, avgSpeed, rankingSource = 'heuristic'
     distanceKm: showDistance ? Math.round((p.distanceMeters / 1000) * 10) / 10 : null,
     distanceApprox: Boolean(showDistance && p.distanceApprox),
     etaMinutes: showDistance && p.distanceKnown ? estimatedTravelMinutes(p.distanceMeters, avgSpeed) : null,
-    availableNow: Boolean(p.availableNow),
     matchingScore: Math.round((p.matchingScore || 0) * 1000) / 1000,
     scoreBreakdown: p.scoreBreakdown
       ? {
           distance: round2(p.scoreBreakdown.distance),
           rating: round2(p.scoreBreakdown.rating),
-          availability: round2(p.scoreBreakdown.availability),
           quality: round2(p.scoreBreakdown.quality),
         }
       : null,
     // A base is an area (~500 m grid), and only shown when one is set.
     coordinates: located ? coords(p.currentLocation) : null,
-    rankingSource,
-    ...(typeof p.modelScore === 'number' ? { modelScore: p.modelScore } : {}),
   });
 }
 
 /** How long one search answer is shared between customers in the same ~1 km cell. */
 const SEARCH_CACHE_SEC = 30;
-/** How many top candidates the learned model may re-order. */
-const RERANK_POOL = 50;
-/** Share of searches whose impressions are logged for training (0..1). */
-const IMPRESSION_SAMPLE = Math.min(Math.max(Number(process.env.ML_IMPRESSION_SAMPLE ?? 1), 0), 1);
 /** Rings tried, in order, after the configured radius finds no one. */
 const WIDER_RINGS_KM = [30, 60];
 
@@ -319,7 +244,7 @@ function escapeRegex(text) {
 }
 
 /** Kept for callers/tests that build the pipeline directly. */
-function buildPipeline({ centre, radiusMeters, match, weights, hasLocation, sortBy, pageN, limitN, now, staleMinutes }) {
+function buildPipeline({ centre, radiusMeters, match, weights, hasLocation, sortBy, pageN, limitN }) {
   return buildDiscoveryPipeline({
     centre,
     hasLocation,
@@ -327,8 +252,6 @@ function buildPipeline({ centre, radiusMeters, match, weights, hasLocation, sort
     match,
     weights,
     sort: normalizeSort(sortBy),
-    now,
-    staleMinutes,
     pageN,
     limitN,
   });

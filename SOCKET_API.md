@@ -81,7 +81,6 @@ the configured urban speed) the realtime service calls the main API
 | `payment_received` | server → room | the customer paid (wallet) |
 | `payment_status_changed` | server → room | `{ bookingId, status: 'cash_selected' }` — the customer chose cash |
 | `provider_nearby` | server → room | `{ bookingId, etaMinutes, distanceMeters }` — once per trip |
-| `identity_verified` | server → room | `{ bookingId, method: 'code', verifiedAt }` — the customer checked the provider's ID at the door |
 
 Emitted from `bookingService.transition()` and the payment controller, so both
 apps update live without polling. (No-ops when the socket layer isn't attached
@@ -93,12 +92,12 @@ The main API never talks to FCM directly: it posts `{ userId, role, type, title,
 to the realtime service (`POST /api/internal/push`, `x-internal-key`), which looks up the
 person's Expo push tokens and sends through **Expo Push → FCM HTTP v1** (Android) / APNs.
 `type` must be on the realtime allow-list; each push collapses per entity
-(`bookingId`/`appointmentId`/`orderId`), and time-bound ones expire (`booking_nearby`,
-`identity_verified` 15 min; reminders 2 h).
+(`bookingId`/`appointmentId`/`orderId`), and time-bound ones expire (`booking_nearby`
+15 min; reminders 2 h).
 
 | Module | Types |
 |---|---|
-| Home services | `booking_created`, `booking_update` (accepted / rejected / en route / arrived / **work started** / completed), `booking_cancelled` (customer / provider / **system release** / **expiry** / admin), `payment_requested`, `payment_received`, `payment_update` (cash selected), `booking_nearby`, `booking_reminder`, `review_received`, `identity_verified` |
+| Home services | `booking_created`, `booking_update` (accepted / rejected / en route / arrived / **work started** / completed), `booking_cancelled` (customer / provider / **system release** / **expiry** / admin), `payment_requested`, `payment_received`, `payment_update` (cash selected), `booking_nearby`, `booking_reminder`, `review_received` |
 | Healthcare | `appointment_update`, `appointment_reminder`, `prescription_ready`, `video_call_starting` |
 | Shopping | `order_created`, `order_update`, `return_update`, `product_moderation` |
 

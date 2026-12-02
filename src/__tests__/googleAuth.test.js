@@ -8,12 +8,12 @@
  *     not duplicated (the Part D policy documented in authController.js)
  *   - an invalid/expired token -> 401
  *   - Firebase Admin not configured/failed to init -> 503, not a crash
- *   - GOOGLE_CLIENT_ID/SECRET missing -> the /api/auth/google route
- *     returns 503, not a crash (passport never throws "unknown strategy")
+ *   - the browser redirect flow (GET /api/auth/google and its callback) is
+ *     gone: the phones sign in natively through /google-login
  *
- * What this file DOES NOT prove (and never claims to): that clicking through
- * Google's real account picker in a browser or device actually redirects
- * correctly, or that a live Vercel deployment has the right env vars set.
+ * What this file DOES NOT prove (and never claims to): that Google's real
+ * account picker on a device returns a usable ID token, or that a live Vercel
+ * deployment has the right env vars set.
  * That's GOOGLE_AUTH_TEST.md — a human with a browser has to do that part.
  */
 const express = require('express');
@@ -261,25 +261,17 @@ describe('POST /api/auth/google-signup', () => {
   });
 });
 
-describe('GET /api/auth/google (browser OAuth entry point)', () => {
-  it('returns 503 without crashing when GOOGLE_CLIENT_ID/SECRET are missing', async () => {
-    const googleAuthStatus = require('../config/googleAuthStatus');
-    const originalConfigured = googleAuthStatus.configured;
-    googleAuthStatus.configured = false;
-
-    try {
+describe('browser OAuth redirect flow (removed: Android and iOS sign in natively)', () => {
+  it.each(['/api/auth/google', '/api/auth/google/callback', '/api/auth/success', '/api/auth/error'])(
+    'GET %s is no longer a route',
+    async (path) => {
       const authRoutes = require('../routes/authRoutes');
       const app = express();
       app.use(express.json());
       app.use('/api/auth', authRoutes);
 
-      const res = await request(app).get('/api/auth/google');
-
-      expect(res.status).toBe(503);
-      expect(res.body.success).toBe(false);
-      expect(res.body.error).toBe('GOOGLE_AUTH_NOT_CONFIGURED');
-    } finally {
-      googleAuthStatus.configured = originalConfigured;
+      const res = await request(app).get(path);
+      expect(res.status).toBe(404);
     }
-  });
+  );
 });

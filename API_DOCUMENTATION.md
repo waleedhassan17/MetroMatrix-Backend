@@ -367,9 +367,9 @@ Providers **cannot login** until admin approval. The flow is:
 
 ```
 1. Register → NO TOKENS (emailVerified: 'pending')
-2. Verify Email → NO TOKENS (emailVerified: 'active', status: 'email_verified')
-3. Submit Profile (NO AUTH) → Uses email to identify (status: 'pending_review')
-4. Check Status (NO AUTH) → Poll for approval status
+2. Verify Email → a LIMITED onboarding token (emailVerified: 'active', status: 'email_verified')
+3. Submit Profile (provider token) → the token identifies the provider (status: 'pending_review')
+4. Check Status (provider token) → Poll for approval status
 5. Admin Approves → (adminVerified: 'active', status: 'approved')
 6. Login → TOKENS returned (only after approval)
 ```
@@ -440,21 +440,22 @@ POST /auth/provider/verify-email
 
 ---
 
-### 2.3 Provider Profile Submission ⚠️ NO AUTH REQUIRED
+### 2.3 Provider Profile Submission
 ```
 POST /admin/provider-submissions
+Authorization: Bearer <provider access token from email verification>
 Content-Type: multipart/form-data
 ```
 
-**⚠️ CRITICAL: This endpoint does NOT require authentication. Provider is identified by email.**
+**Requires the provider's own token (`protect` + `providerOnly`). The provider is the token's owner; an `email` field is ignored.** 401 without a token, 403 with a non-provider token.
 
 **Form Fields:**
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| email | string | ✅ | Provider's email (used to identify provider) |
+| email | string | | Ignored (the token identifies the provider) |
 | providerType | string | ✅ | 'doctor', 'home_service', or 'vendor' |
-| providerSubType | string | | For home_service: 'electrician', 'plumber', 'ac_repairer' |
+| providerSubType | string | | For home_service: 'electrician', 'plumber', 'ac_repairer', 'cleaner' |
 | fullName | string | ✅ | Provider's full name |
 | phoneNumber | string | ✅ | Provider's phone number |
 | specialty | string | | For doctors |
@@ -514,10 +515,12 @@ Content-Type: multipart/form-data
 
 ---
 
-### 2.4 Check Approval Status ⚠️ NO AUTH REQUIRED
+### 2.4 Check Approval Status
 ```
-GET /provider/approval-status?email=ahmed@example.com
+GET /provider/approval-status
+Authorization: Bearer <provider access token from email verification>
 ```
+Answers for the signed-in provider only (any `email` query parameter is ignored). 401 without a token, 403 with a non-provider token.
 
 **Response (200):**
 ```json

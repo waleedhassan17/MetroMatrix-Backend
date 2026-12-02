@@ -110,7 +110,6 @@ const getJobDetail = asyncHandler(async (req, res) => {
     canonicalStatus: b.status,
     payment: { status: b.payment.status, method: b.payment.method, amount: billOf(b) },
     cancellation: b.cancellation && b.cancellation.by ? b.cancellation : null,
-    identity: require('./identityController').verifiedView(b.identityCheck),
   }, 'Job detail fetched');
 });
 

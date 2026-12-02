@@ -178,20 +178,14 @@ const adminSettingsSchema = new mongoose.Schema(
         default: 15,
         min: 1,
       },
-      // Weighted matching score (HS2). Hardcoded for FYP-I; to be learned in FYP-II.
+      // Weighted matching score (HS2): distance, rating and completion record.
       matchingWeights: {
         distance: { type: Number, default: 0.4, min: 0, max: 1 },
         rating: { type: Number, default: 0.4, min: 0, max: 1 },
-        availability: { type: Number, default: 0.2, min: 0, max: 1 },
-        quality: { type: Number, default: 0.15, min: 0, max: 1 },
+        quality: { type: Number, default: 0.2, min: 0, max: 1 },
       },
-      // How the learned matching model is used in provider search.
-      ranking: {
-        mode: { type: String, enum: ['heuristic', 'shadow', 'blend', 'model'], default: 'heuristic' },
-        blendAlpha: { type: Number, default: 0.7, min: 0, max: 1 },
-        explorationBoost: { type: Number, default: 0.05, min: 0, max: 0.5 },
-      },
-      // Presence freshness for "available now" in provider search.
+      // Presence freshness for the Online dot on provider cards (never used
+      // for order) and the admin "available now" count.
       onlineStaleMinutes: {
         type: Number,
         default: 30,

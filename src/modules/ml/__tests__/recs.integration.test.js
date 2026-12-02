@@ -226,15 +226,16 @@ d('recommendations (MongoDB)', () => {
     it('maps a problem to a trade and previews its providers', async () => {
       const res = await request(app).get('/search/services').query({ q: 'kitchen tap is leaking', lat: 31.52, lng: 74.35 });
       expect(res.status).toBe(200);
-      expect(res.body.data.interpreted).toMatchObject({ category: 'plumbers', label: 'Plumber', availableNow: false, source: 'rules' });
+      expect(res.body.data.interpreted).toMatchObject({ category: 'plumbers', label: 'Plumber', source: 'rules' });
       expect(res.body.data.providers[0].name).toBe('Plumber Near');
     });
 
-    it('says so when nobody is available right now, and still shows who could come', async () => {
+    it('an urgent description is ranked the same way: nobody is hidden for being offline', async () => {
       const res = await request(app).get('/search/services').query({ q: 'pipe burst, urgent' });
-      expect(res.body.data.interpreted.availableNow).toBe(true);
-      expect(res.body.data.noneAvailableNow).toBe(true); // nobody is online in the fixture
-      expect(res.body.data.providers.length).toBeGreaterThan(0);
+      expect(res.body.data.interpreted.category).toBe('plumbers');
+      expect(res.body.data.interpreted.availableNow).toBeUndefined();
+      expect(res.body.data.noneAvailableNow).toBeUndefined();
+      expect(res.body.data.providers.length).toBeGreaterThan(0); // nobody is online in the fixture
     });
 
     it('rejects an empty description', async () => {

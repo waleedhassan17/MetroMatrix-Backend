@@ -23,7 +23,6 @@ const hsNotifC = require('../controllers/hsNotificationController');
 const trackingC = require('../controllers/trackingController');
 const adminC = require('../controllers/adminController');
 const favoritesC = require('../controllers/favoritesController');
-const identityC = require('../controllers/identityController');
 
 // ---------- Provider discovery (public) ----------
 router.get('/providers', optionalAuth, searchC.searchProviders); // falls through if not HS; a signed-in customer's searches feed personalisation
@@ -44,8 +43,6 @@ router.patch('/bookings/:id/status', protect, loadBookingWithAccess, bookingC.pa
 router.post('/bookings/:id/complete', protect, loadBookingWithAccess, bookingC.completeBookingByCustomer);
 router.post('/bookings/:id/cancel', protect, loadBookingWithAccess, bookingC.cancelBooking);
 router.post('/bookings/:id/dispute', protect, loadBookingWithAccess, adminC.raiseDispute);
-// Doorstep identity check: the customer scans / taps / types the provider's proof.
-router.post('/bookings/:id/verify-identity', protect, userOnly, loadBookingWithAccess, identityC.verifyIdentity);
 router.get('/bookings/:id', protect, loadBookingWithAccess, bookingC.getBooking);
 
 // ---------- Customer: user aggregate ----------
@@ -108,7 +105,6 @@ router.post('/provider/jobs/:jobId/accept', protect, providerOnly, loadBookingWi
 router.post('/provider/jobs/:jobId/reject', protect, providerOnly, loadBookingWithAccess, jobC.rejectJob);
 router.post('/provider/jobs/:jobId/start', protect, providerOnly, loadBookingWithAccess, jobC.startJob);
 router.post('/provider/jobs/:jobId/arrived', protect, providerOnly, loadBookingWithAccess, jobC.arriveJob);
-router.post('/provider/jobs/:jobId/identity-token', protect, providerOnly, loadBookingWithAccess, identityC.issueIdentityToken);
 router.post('/provider/jobs/:jobId/start-work', protect, providerOnly, loadBookingWithAccess, jobC.startWork);
 router.post('/provider/jobs/:jobId/complete-work', protect, providerOnly, loadBookingWithAccess, jobC.completeWork);
 router.post('/provider/jobs/:jobId/complete', protect, providerOnly, loadBookingWithAccess, jobC.completeJob);

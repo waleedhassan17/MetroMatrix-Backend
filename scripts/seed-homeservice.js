@@ -4,10 +4,10 @@
  * booking marker), so running twice never duplicates.
  *
  * Creates:
- *   - the 3 service categories (electricians, plumbers, ac-repairers), each
- *     with a real photo, and deactivates any category the category->subtype
- *     mapping does not recognise
- *   - 15 approved home-service providers across them at real Lahore
+ *   - the 4 service categories (electricians, plumbers, ac-repairers,
+ *     cleaners), each with a real photo, and deactivates any category the
+ *     category->subtype mapping does not recognise
+ *   - 18 approved home-service providers across them at real Lahore
  *     coordinates, varied ratings and online states
  *   - 8 customers with saved addresses and wallet balances
  *   - 25 bookings covering EVERY status in the state machine, including
@@ -38,7 +38,7 @@ const { recomputeProviderCounters } = require('../src/modules/homeservice/servic
 const log = (m) => console.log(`  ${m}`);
 const DAY = 86400000;
 
-// The catalogue is exactly the three trades the app ships, and every slug here
+// The catalogue is exactly the four trades the app ships, and every slug here
 // MUST be a key of CATEGORY_TO_SUBTYPE (services/serializers.js). A category
 // the mapping does not know cannot be filtered.
 //
@@ -63,6 +63,10 @@ const CATEGORIES = [
     'AC Repairers', 'ac-repairers', 'ac_repairer', 'snow-outline', 'AC REPAIR', '#06B6D4', 600,
     'https://images.unsplash.com/photo-1585771724684-38269d6639fd?auto=format&fit=crop&w=800&q=70',
   ],
+  [
+    'Cleaners', 'cleaners', 'cleaner', 'sparkles-outline', 'CLEANING', '#84CC16', 400,
+    'https://images.unsplash.com/photo-1758273238415-01ec03d9ef27?auto=format&fit=crop&w=800&q=70',
+  ],
 ];
 
 const LAHORE = [
@@ -76,7 +80,7 @@ const LAHORE = [
 
 // Customer-facing trade names. The label used to be machine-made from the
 // subtype ("Ac repairer"), and it is what every profile and card shows.
-const TRADE_LABEL = { electrician: 'Electrician', plumber: 'Plumber', ac_repairer: 'AC Technician' };
+const TRADE_LABEL = { electrician: 'Electrician', plumber: 'Plumber', ac_repairer: 'AC Technician', cleaner: 'Cleaner' };
 
 // [name, subType, basePrice, experience, ratingAvg, ratingCount, isOnline]
 // ratingAvg/ratingCount are no longer written: a provider's rating and job
@@ -99,6 +103,10 @@ const PROVIDERS = [
   ['Salman Farooq', 'ac_repairer', 700, '10 years', 4.9, 145, false],
   ['Noman Aslam', 'ac_repairer', 500, '1 year', 3.7, 8, true],
   ['Rizwan Chaudhry', 'ac_repairer', 620, '5 years', 4.5, 60, false],
+  // provider16–18: cleaners (Johar Town, Bahria Town, Wapda Town)
+  ['Nasreen Bibi', 'cleaner', 400, '4 years', 4.6, 40, true],
+  ['Shazia Parveen', 'cleaner', 450, '6 years', 4.8, 70, false],
+  ['Asif Masih', 'cleaner', 350, '2 years', 4.1, 12, true],
 ];
 
 const CUSTOMERS = [
@@ -530,7 +538,7 @@ async function main() {
 
   console.log('=== Done ===');
   console.log('Logins (password: SEED_DEMO_PASSWORD):');
-  console.log('  providers: provider1..15.hs@metromatrix.pk');
+  console.log('  providers: provider1..18.hs@metromatrix.pk (16–18 are cleaners)');
   console.log('  customers: customer1..8.hs@metromatrix.pk');
 
   // QA could not map a name shown in the app ("Usman Tariq") back to a login

@@ -2,22 +2,18 @@ const asyncHandler = require('express-async-handler');
 const mongoose = require('mongoose');
 const MlModelRegistry = require('../models/MlModelRegistry');
 const MlJobRun = require('../models/MlJobRun');
-const modelStore = require('../services/modelStore');
 
 const ok = (res, data) => res.json({ success: true, data });
 
 const PUBLIC_FIELDS = '-parityFixtures -featureSpec.mean -featureSpec.std';
 
-// GET /api/admin/ml/models?task=provider_matching
+// GET /api/admin/ml/models?task=demand_forecast
+// The registry of forecast and recommendation models. Provider search uses no
+// model: it is ranked by distance, rating and completion record.
 const listModels = asyncHandler(async (req, res) => {
   const task = req.query.task ? String(req.query.task) : undefined;
   const rows = await MlModelRegistry.find(task ? { task } : {}).select(PUBLIC_FIELDS).sort({ createdAt: -1 }).limit(30).lean();
-  const { getHomeserviceSettings } = require('../../homeservice/services/settingsService');
-  const settings = await getHomeserviceSettings();
-  ok(res, {
-    models: rows,
-    serving: { matching: modelStore.status, ranking: settings.ranking },
-  });
+  ok(res, { models: rows });
 });
 
 /**
@@ -49,7 +45,6 @@ const activateModel = asyncHandler(async (req, res) => {
   row.activatedBy = req.user._id;
   row.activationNote = passed ? note : `Activated without passing gates: ${note}`;
   await row.save();
-  await modelStore.invalidate();
   ok(res, { id: String(row._id), version: row.version, status: row.status, activationNote: row.activationNote });
 });
 
@@ -64,7 +59,6 @@ const archiveModel = asyncHandler(async (req, res) => {
     res.status(404);
     throw new Error('Model not found');
   }
-  await modelStore.invalidate();
   ok(res, { id: String(row._id), status: row.status });
 });
 
@@ -73,9 +67,8 @@ const listRuns = asyncHandler(async (req, res) => {
   ok(res, await MlJobRun.find({}).sort({ startedAt: -1 }).limit(30).lean());
 });
 
-// POST /api/internal/ml/refresh — the nightly job finished: drop cached models and recommendations.
+// POST /api/internal/ml/refresh — the nightly job finished: drop cached recommendations.
 const refresh = asyncHandler(async (req, res) => {
-  await modelStore.invalidate();
   await require('../../../lib/cache').bump('recs');
   ok(res, { refreshed: true });
 });

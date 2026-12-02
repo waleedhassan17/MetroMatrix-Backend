@@ -126,7 +126,7 @@ describe('provider search input', () => {
     centre: [74.35, 31.52],
     radiusMeters: 15000,
     match: { providerType: 'home_service' },
-    weights: { distance: 0.4, rating: 0.4, availability: 0.2 },
+    weights: { distance: 0.4, rating: 0.4, quality: 0.2 },
     sortBy: undefined,
     pageN: 1,
     limitN: 15,

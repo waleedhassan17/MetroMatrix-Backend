@@ -89,10 +89,7 @@ const emailTemplates = {
         <h1 style="color: #6366f1;">Welcome to MetroMatrix, ${user.fullName}!</h1>
         <p>Thank you for joining our community service platform.</p>
         <p>Get started by completing your profile to unlock all features.</p>
-        <a href="${process.env.CLIENT_URL}/complete-profile" 
-           style="background-color: #6366f1; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; display: inline-block;">
-          Complete Your Profile
-        </a>
+        <p>Open the MetroMatrix app to complete your profile.</p>
         <p style="margin-top: 20px;">Best regards,<br>The MetroMatrix Team</p>
       </div>
     `,
@@ -148,10 +145,7 @@ const emailTemplates = {
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
         <h1 style="color: #10b981;">Congratulations, ${provider.fullName}!</h1>
         <p>Your provider account has been approved. You can now start offering your services on MetroMatrix.</p>
-        <a href="${process.env.CLIENT_URL}/provider/dashboard" 
-           style="background-color: #6366f1; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; display: inline-block;">
-          Go to Dashboard
-        </a>
+        <p>Open the MetroMatrix app and sign in to see your dashboard.</p>
         <p style="margin-top: 20px;">Best regards,<br>The MetroMatrix Team</p>
       </div>
     `,
@@ -166,10 +160,7 @@ const emailTemplates = {
         <p>Unfortunately, your provider application could not be approved at this time.</p>
         <p><strong>Reason:</strong> ${reason}</p>
         <p>Please address the issues mentioned and resubmit your application.</p>
-        <a href="${process.env.CLIENT_URL}/provider/reapply" 
-           style="background-color: #6366f1; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; display: inline-block;">
-          Reapply
-        </a>
+        <p>You can resubmit your application from the MetroMatrix app.</p>
         <p style="margin-top: 20px;">Best regards,<br>The MetroMatrix Team</p>
       </div>
     `,

@@ -18,12 +18,29 @@ const {
 } = require('../services/serializers');
 
 describe('category <-> subtype mapping', () => {
-  it('covers exactly the three trades the app ships', () => {
+  it('covers exactly the four trades the app ships', () => {
     expect(Object.keys(CATEGORY_TO_SUBTYPE).sort()).toEqual([
       'ac-repairers',
+      'cleaners',
       'electricians',
       'plumbers',
     ]);
+    expect(CATEGORY_TO_SUBTYPE.cleaners).toBe('cleaner');
+  });
+
+  it('every mapped subtype is one the Provider model accepts', () => {
+    const Provider = require('../../../models/Provider');
+    const allowed = Provider.schema.path('providerSubType').enumValues;
+    for (const subType of Object.values(CATEGORY_TO_SUBTYPE)) {
+      expect(allowed).toContain(subType);
+    }
+  });
+
+  it('every mapped subtype has a service menu, so no profile shows an empty list', () => {
+    const { servicesFor } = require('../services/catalogue');
+    for (const subType of Object.values(CATEGORY_TO_SUBTYPE)) {
+      expect(servicesFor({ providerSubType: subType, basePrice: 500 }).length).toBeGreaterThan(0);
+    }
   });
 
   it('round-trips: every category maps to a subtype that maps back to it', () => {

@@ -14,6 +14,7 @@ const { validate } = require('../middleware/validate');
 const {
   protect,
   adminOnly,
+  providerOnly,
   requirePermission,
   requireSuperAdmin,
   selfScoped,
@@ -59,9 +60,12 @@ router.post('/login', loginRules, validate, auth.login); // legacy alias, same c
 router.post('/auth/login/totp', challengeRules, validate, auth.loginTotp);
 router.post('/auth/refresh-token', body('refreshToken').isString().notEmpty(), validate, auth.refresh);
 
-// ===== PROVIDER-APP ONBOARDING (no auth; not part of the admin console) =====
-router.post('/provider-submissions', uploadMultipleDocuments, submitProviderApplication);
-router.get('/provider-submissions/check-status', checkSubmissionStatus);
+// ===== PROVIDER-APP ONBOARDING (not part of the admin console) =====
+// The provider's own access token (issued when they verify their email) is
+// required: the provider is req.user, never an email in the request. Checked
+// before the upload, so an anonymous request never reaches Cloudinary.
+router.post('/provider-submissions', protect, providerOnly, uploadMultipleDocuments, submitProviderApplication);
+router.get('/provider-submissions/check-status', protect, providerOnly, checkSubmissionStatus);
 
 // ===== PROTECTED ADMIN ROUTES =====
 router.use(protect);

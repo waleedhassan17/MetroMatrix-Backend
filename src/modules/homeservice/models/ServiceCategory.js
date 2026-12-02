@@ -2,9 +2,9 @@ const mongoose = require('mongoose');
 
 /**
  * Service catalogue (HS5). Replaces the hardcoded electrician/plumber/
- * ac_repairer enum as the source of what customers can search for.
+ * ac_repairer/cleaner enum as the source of what customers can search for.
  * `slug` matches the frontend category ids ('electricians', 'plumbers',
- * 'ac-repairers'); `providerSubType` maps to the Provider enum value.
+ * 'ac-repairers', 'cleaners'); `providerSubType` maps to the Provider enum value.
  */
 const serviceCategorySchema = new mongoose.Schema(
   {

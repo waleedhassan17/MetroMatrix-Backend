@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const User = require('../models/User');
 const Provider = require('../models/Provider');
 const { sendEmail } = require('./emailService');
+const { buildPublicUrl } = require('../utils/publicUrl');
 const { endAllRefreshSessions } = require('./refreshSessions');
 
 class PasswordResetService {
@@ -28,7 +29,8 @@ class PasswordResetService {
     await user.save();
 
     // Create reset URL
-    const resetUrl = `${process.env.CLIENT_URL}/reset-password?token=${resetToken}&type=${userType}`;
+    // The /reset-password page is served by this backend, not by a web client.
+    const resetUrl = buildPublicUrl('/reset-password', { token: resetToken, type: userType });
     
     try {
       await sendEmail({
